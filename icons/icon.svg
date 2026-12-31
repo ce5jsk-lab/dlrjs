@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 432 432" role="img" aria-label="PoE2 화폐 시세 차트">
+ <rect width="432" height="432" rx="80" fill="#14161a"/>
+ <rect x="3" y="3" width="426" height="426" rx="77" fill="none" stroke="#2d4a7a" stroke-width="4"/>
+ <g stroke="#24304a" stroke-width="3">
+  <line x1="62" y1="126" x2="370" y2="126"/>
+  <line x1="62" y1="186" x2="370" y2="186"/>
+  <line x1="62" y1="246" x2="370" y2="246"/>
+  <line x1="62" y1="306" x2="370" y2="306"/>
+ </g>
+ <g fill="#3a5a8a">
+  <rect x="72" y="312" width="18" height="26" rx="3"/>
+  <rect x="106" y="296" width="18" height="42" rx="3"/>
+  <rect x="140" y="306" width="18" height="32" rx="3"/>
+  <rect x="174" y="276" width="18" height="62" rx="3"/>
+  <rect x="208" y="286" width="18" height="52" rx="3"/>
+  <rect x="242" y="252" width="18" height="86" rx="3"/>
+  <rect x="276" y="262" width="18" height="76" rx="3"/>
+  <rect x="310" y="218" width="18" height="120" rx="3"/>
+  <rect x="344" y="230" width="18" height="108" rx="3"/>
+ </g>
+ <polyline points="63,322 105,300 147,310 189,270 252,286 294,238 336,248 370,184" fill="none" stroke="#e8a33d" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+ <polyline points="63,296 105,262 147,278 189,222 252,236 294,182 336,192 370,106" fill="none" stroke="#4da3ff" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/>
+ <circle cx="189" cy="222" r="15" fill="#14161a"/><circle cx="189" cy="222" r="10" fill="#7be495"/>
+ <circle cx="370" cy="106" r="15" fill="#14161a"/><circle cx="370" cy="106" r="10" fill="#7be495"/>
+</svg>

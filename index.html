@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="theme-color" content="#14161a">
+<title>PoE2 화폐 시세 차트</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="시세차트">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+ <h1>PoE2 화폐 교환소 시간별 시세 <span class="sub">Conquerors of Wraeclast</span></h1>
+ <div id="syncMeta" class="meta">불러오는 중…</div>
+</header>
+
+<main>
+<section id="chartPanel" class="panel">
+ <div class="row" id="catRow">
+  <span class="rlab">카테고리</span>
+  <div id="catTabs" role="tablist" aria-label="거래소 카테고리"></div>
+ </div>
+
+ <div class="row searchRow" style="position:relative">
+  <input id="search" placeholder="아이템 한글/영문 부분 검색" autocomplete="off" inputmode="search">
+  <div id="results" style="display:none;top:44px"></div>
+  <select id="catItems" title="선택한 카테고리의 품목 목록"><option value="">품목 선택…</option></select>
+  <span id="picked"></span>
+  <button id="fav" title="선택한 품목을 즐겨찾기에 추가/제거">☆ 즐겨찾기</button>
+  <span id="favs"></span>
+ </div>
+
+ <div class="row">
+  <span class="rlab">기간</span>
+  <div class="btnGroup" role="group" aria-label="차트 기간">
+   <button data-days="1">24시간</button><button data-days="3">3일</button>
+   <button data-days="7">7일</button><button data-days="14">14일</button>
+   <button data-days="0" class="on">보관 전체</button>
+  </div>
+  <input type="datetime-local" id="from" aria-label="시작 시각"><input type="datetime-local" id="to" aria-label="끝 시각">
+  <button id="custom">직접 지정</button>
+ </div>
+
+ <div class="row toggles">
+  <label><input type="checkbox" id="ovRate"> 1D→CH 환율 오버레이</label>
+  <label><input type="checkbox" id="ovExt"> 저가/고가 점선 (이상치 주의)</label>
+  <label><input type="checkbox" id="ovMa"> 이동평균선 (24시간)</label>
+  <button id="refreshBtn">↻ 새로고침</button><span id="refreshMsg"></span>
+ </div>
+
+ <div id="summary"></div>
+ <div id="legend"></div>
+ <div id="chartWrap">
+  <canvas id="chart" width="1180" height="560" aria-label="가격 차트"></canvas>
+ </div>
+ <div id="tip"></div>
+ <div id="readout" aria-live="polite"></div>
+ <p class="fineprint">평균가 = 거래량 가중 체결 평균(volume_traded 비율). 저가/고가는 비율 극값이라 이상 거래 하나로 튈 수 있습니다.
+ 카오스 오브의 DIV가는 1D→CH 환율의 역수로 계산한 파생값입니다. 비교: 데스크톱 검색 결과에서 Alt+클릭하면 최대 3개까지 겹쳐 봅니다(비교선은 DIV가, 자체 축 정규화 없음).</p>
+</section>
+
+<section id="rankWrap" class="panel">
+ <h3>📈 우상향 랭킹 <span class="sub">(기간 안에 꾸준히 오르는 품목 · 보관 최근 14일)</span></h3>
+ <div class="row">
+  <span class="rlab">기간</span>
+  <div class="btnGroup" role="group" aria-label="랭킹 기간">
+   <button data-rkdays="1">24시간</button><button data-rkdays="3">3일</button><button data-rkdays="7" class="on">7일</button><button data-rkdays="0">보관 전체</button>
+  </div>
+  <span class="rsep"></span>
+  <span class="rlab">일 거래량</span>
+  <div class="btnGroup" role="group" aria-label="최소 일 거래량">
+   <button data-minvol="0">전체</button><button data-minvol="10" class="on">10D+/일</button><button data-minvol="50">50D+/일</button><button data-minvol="200">200D+/일</button>
+  </div>
+ </div>
+ <div class="row">
+  <label><input type="checkbox" id="rkBoth" checked> DIV·CH 동반 상승만 (인플레 착시 제거)</label>
+  <label><input type="checkbox" id="rPull"> 눌림목만 (-7~-35%)</label>
+  <span class="rsep"></span>
+  <span class="rlab">72h 눌림 기준</span>
+  <div class="btnGroup" role="group" aria-label="72시간 눌림 기준 통화">
+   <button data-pbbase="div" class="on" title="DIV 가격 기준 최근 72시간 고점 대비 현재가">DIV</button><button data-pbbase="ch" title="CH 가격 기준 최근 72시간 고점 대비 현재가">CH</button>
+  </div>
+  <button id="rkRefresh">↻ 새로고침</button>
+ </div>
+ <div class="row mobileOnly">
+  <span class="rlab">정렬</span>
+  <select id="sortSel" aria-label="정렬 기준">
+   <option value="score">점수 (우상향)</option>
+   <option value="div_chg">DIV 등락</option>
+   <option value="ch_chg">CH 등락</option>
+   <option value="r2">꾸준함 R²</option>
+   <option value="mdd">최대낙폭 MDD</option>
+   <option value="pb72">72h 눌림 (깊은 순)</option>
+   <option value="vol">일거래량</option>
+  </select>
+ </div>
+ <div class="row" style="margin-top:0"><span id="rkMeta"></span></div>
+
+ <div class="deskOnly" style="overflow-x:auto">
+ <table id="rankTable">
+  <thead><tr>
+   <th>#</th><th>아이템</th><th class="num">현재 DIV</th><th class="num">현재 CH</th>
+   <th class="num" data-sort="div_chg">DIV 등락</th><th class="num" data-sort="ch_chg">CH 등락</th>
+   <th class="num" data-sort="r2">꾸준함 R²</th><th class="num" data-sort="mdd">최대낙폭 MDD</th>
+   <th class="num" data-sort="pb72" id="pbTh" title="최근 72시간 고점 대비 현재가 위치 (클릭 시 깊게 눌린 순)">72h 눌림 (DIV)</th>
+   <th class="num" data-sort="vol">일거래량(DIV)</th><th class="num">수수료(골드)</th>
+   <th class="num" data-sort="score">점수</th>
+  </tr></thead>
+  <tbody></tbody>
+ </table>
+ </div>
+
+ <div id="cardList" class="mobileOnly" aria-label="랭킹 카드"></div>
+
+ <div id="rankNote">점수 = min(DIV 등락률, 500%) × R²(로그가 선형회귀 결정계수: 우상향이 얼마나 곧은지) × 보유계수(1 − |MDD|/100, 최소 0.2). 기울기가 0 이하이거나 DIV 등락률이 0 이하면 0점. 시작·끝 가격은 각 3개 관측의 중위값으로 이상치를 완화하고, 기간 내 최소 관측 수(24시간 12·3일 30·7일 60·보관 전체 96개)를 못 채운 품목은 뺍니다. 72h 눌림 = 최근 72시간 <span id="pbNote">DIV</span> 고점 대비 현재가 (0%면 고점, -7~-35%가 눌림목 구간, 머리글 클릭 시 깊게 눌린 순, 셀 아래 작은 글씨는 다른 통화 기준 값).<br>※ 데이터는 왜 오르는지(패치·유행·너프)는 모르니, 상위 후보만 차트·호가창으로 직접 확인하세요. 전체 랭킹에서는 기준 화폐(DIV/CH) 제외. 카테고리 탭은 조건 없이 해당 카테고리 품목을 전량 표시합니다(관측 부족·CH 전용은 —, 정렬 시 하단). 행 클릭 = 보던 차트 기간 그대로 두고 종목만 변경 · Alt+클릭 = 비교 추가.<br>※ 이 사이트는 최근 14일(336시간) 구간을 굴러가며 보관합니다. '보관 전체'는 그 14일 구간을 뜻합니다.</div>
+</section>
+</main>
+
+<footer>
+ <p class="ggg">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p>
+</footer>
+
+<script src="ranking.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

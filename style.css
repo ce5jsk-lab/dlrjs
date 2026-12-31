@@ -1,0 +1,147 @@
+/* dlrjs — PoE2 currency price chart (PC + mobile responsive, PWA) */
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{background:#14161a;color:#e6e6e6;font-family:'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif;margin:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));line-height:1.4}
+header.top{margin-bottom:8px}
+h1{font-size:20px;margin:4px 0 4px}
+h1 .sub{font-size:12px;color:#889;font-weight:400}
+.meta{color:#889;font-size:12px;margin-bottom:8px}
+.panel{margin-bottom:14px}
+input,button,select{background:#1e2128;color:#e6e6e6;border:1px solid #3a3f4a;border-radius:6px;padding:6px 10px;font:inherit;font-size:14px}
+button{cursor:pointer}
+button.on{background:#2d4a7a;border-color:#5c8ae0;color:#fff;font-weight:700}
+button:hover{background:#24304a}
+button.on:hover{background:#2d4a7a}
+button:disabled{opacity:.5;cursor:default}
+input[type=checkbox]{width:auto;min-height:0;padding:0;margin:0 4px 0 0;vertical-align:-1px}
+#search{width:340px;max-width:100%}
+#results{position:absolute;background:#1e2128;border:1px solid #3a3f4a;max-height:300px;min-width:340px;overflow:auto;z-index:30;border-radius:6px}
+#results div{padding:7px 10px;cursor:pointer}
+#results div:hover,#results div.active{background:#2d4a7a}
+#results div.active{outline:1px solid #5c8ae0}
+.row{margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btnGroup{display:inline-flex;gap:6px;flex-wrap:wrap}
+.rlab{color:#889;font-size:12px;margin-left:0}
+.rsep{display:inline-block;width:1px;height:20px;background:#333;margin:0 4px}
+#summary{color:#bcd;font-size:13px;min-height:18px}
+#syncMeta.warn{color:#e8a33d}
+#tip{position:fixed;background:#000d;border:1px solid #555;padding:8px;border-radius:6px;pointer-events:none;display:none;font-size:13px;white-space:pre;z-index:50}
+#readout{display:none}
+.chip{background:#24304a;border-radius:12px;padding:3px 10px;cursor:pointer;font-size:13px;display:inline-block}
+.chip .x{color:#8fa3c4;margin-left:5px}
+#picked{color:#cbd5e1;font-size:13px}
+#favs{display:flex;gap:6px;flex-wrap:wrap}
+#legend{display:flex;flex-wrap:wrap;gap:8px 12px;font-size:12px;color:#cbd5e1;margin:4px 0 6px}
+#legend .lg{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#legend .sw{display:inline-block;width:20px;height:0;border-top:3px solid #fff}
+#legend .swb{display:inline-block;width:14px;height:10px;border-radius:2px}
+#chartWrap{width:100%;overflow:hidden;border-radius:6px}
+#chart{display:block;width:100%;background:#191c21;border:1px solid #333;border-radius:6px;touch-action:pan-y}
+.fineprint{color:#889;font-size:12px;line-height:1.55;margin:8px 0 0}
+#rankWrap{margin-top:18px}
+#rankWrap h3{margin:18px 0 8px;font-size:17px}
+#rankWrap h3 .sub{color:#889;font-size:12px;font-weight:normal}
+#rankTable{width:100%;border-collapse:collapse;font-size:13px;margin-top:4px}
+#rankTable th{background:#1e2128;color:#9ab;text-align:left;padding:8px;border-bottom:1px solid #3a3f4a;white-space:nowrap;user-select:none}
+#rankTable th.num,#rankTable td.num{text-align:right;font-variant-numeric:tabular-nums}
+#rankTable th[data-sort]{cursor:pointer}
+#rankTable th[data-sort]:hover{color:#fff}
+#rankTable th.active{color:#fff;background:#24304a}
+#rankTable th.active::after{content:' ▼';font-size:10px}
+#rankTable th[data-sort="pb72"].active::after{content:' ▲';font-size:10px}
+#rankTable td.pb-sweet{color:#5eead4;font-weight:700;background:#173b3a}
+#rankTable td.pb-none{color:#889}
+#rankTable td .pb-alt{color:#889;font-size:11px;font-weight:400}
+#rankTable td{padding:7px 8px;border-bottom:1px solid #23262d;white-space:nowrap}
+#rankTable tbody tr{cursor:pointer}
+#rankTable tbody tr:hover{background:#1e2430}
+#rankTable tbody tr.picked{background:#1b2a44}
+#rankTable td.rk-no{color:#889}
+#rankTable .ko{font-weight:600}
+#rankTable .en{color:#889;font-size:11px}
+.up{color:#7be495}
+.dn{color:#ff8a8a}
+.warn{color:#e8a33d}
+.muted{color:#889}
+#rankTable .rk-score{font-weight:700;color:#ffd479}
+.rk-empty{color:#889;text-align:center;padding:20px}
+#rankNote{color:#889;font-size:12px;line-height:1.55;margin-top:8px}
+#rkMeta{color:#889;font-size:12px}
+#catRow{margin-top:6px;align-items:flex-start}
+#catTabs{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+#catTabs button{padding:4px 11px;border-radius:14px;font-size:13px;border:1px solid #3a3f4a;background:#1a1d24;color:#cbd5e1}
+#catTabs button:hover{background:#24304a;color:#fff}
+#catTabs button.on{background:#2d4a7a;border-color:#5c8ae0;color:#fff;font-weight:700}
+#catTabs button .cnt{font-size:11px;color:#8fa3c4;margin-left:5px;font-weight:400}
+#catTabs button.on .cnt{color:#dbe7ff}
+#catTabs button.zero{opacity:.45}
+#catItems{max-width:320px;max-width:100%}
+.mobileOnly{display:none}
+footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
+.ggg{color:#667;font-size:11px;text-align:center;margin:0}
+
+/* ---------- mobile ranking cards (hidden on desktop) ---------- */
+#cardList{margin-top:6px}
+.card{display:block;width:100%;text-align:left;background:#1a1d24;border:1px solid #2b303b;border-radius:10px;padding:10px 12px;margin:8px 0;color:#e6e6e6;cursor:pointer}
+.card:active{background:#24304a}
+.card.picked{border-color:#5c8ae0;background:#1b2a44}
+.card .c-top{display:flex;align-items:baseline;gap:7px}
+.card .c-rank{color:#889;font-size:12px;min-width:22px;font-variant-numeric:tabular-nums}
+.card .c-ko{font-weight:700;font-size:15px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .c-score{color:#ffd479;font-weight:700;font-size:13px;white-space:nowrap}
+.card .c-mid{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:13px;font-variant-numeric:tabular-nums}
+.card .c-mid .lbl{color:#889;font-size:11px;margin-right:3px}
+.card .c-bot{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px;font-size:12px;color:#aab;font-variant-numeric:tabular-nums}
+.card .c-bot .pb-sweet{color:#5eead4;font-weight:700;background:#173b3a;border-radius:4px;padding:0 5px}
+.card .c-en{color:#778;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.card .c-up{color:#7be495}
+.card .c-dn{color:#ff8a8a}
+
+/* ================= mobile (<= 768px) ================= */
+@media (max-width:768px){
+ body{padding:10px 10px calc(64px + env(safe-area-inset-bottom))}
+ h1{font-size:16px}
+ .deskOnly{display:none !important}
+ .mobileOnly{display:block}
+ .row{gap:6px;margin:6px 0}
+ button,input,select{min-height:38px;font-size:15px}
+ .btnGroup{gap:6px}
+ .btnGroup button{min-height:38px;padding:7px 12px}
+ label{min-height:38px;display:inline-flex;align-items:center;font-size:13px}
+ input[type=checkbox]{width:20px;height:20px;min-height:0}
+
+ /* horizontal snap-scrolling category tabs, big touch targets */
+ #catRow{display:block;position:sticky;top:0;z-index:20;background:#14161a;padding:4px 0 6px;margin:0 -10px;border-bottom:1px solid #23262d}
+ #catRow .rlab{display:none}
+ #catTabs{display:flex;flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;padding:2px 10px 4px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+ #catTabs::-webkit-scrollbar{display:none}
+ #catTabs button{flex:0 0 auto;scroll-snap-align:start;min-height:38px;min-width:52px;padding:8px 14px;border-radius:19px;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+ #catTabs button .cnt{font-size:12px;margin-left:5px}
+ #search{width:100%;flex:1 1 100%}
+ #results{min-width:0;left:0;right:0;width:100%}
+ #results div{min-height:42px;display:flex;align-items:center}
+ #catItems{flex:1 1 100%;max-width:100%}
+ #picked{flex:1 1 100%;font-size:13px}
+ #favs{flex:1 1 100%}
+ .chip{min-height:34px;padding:6px 12px;display:inline-flex;align-items:center}
+ #from,#to{flex:1 1 40%;min-width:0}
+ #custom{flex:1 1 auto}
+ .fineprint{font-size:11px}
+ #legend{gap:5px 10px}
+
+ /* ranking controls scroll nicely on touch */
+ #rankWrap .btnGroup{flex-wrap:wrap}
+ #rkMeta{font-size:11px;line-height:1.45}
+ #rankNote{font-size:11px}
+ #sortSel{flex:1}
+
+ /* fixed touch readout bar instead of a finger-covered tooltip */
+ #readout{display:none;position:fixed;left:0;right:0;bottom:0;z-index:60;background:#0b1220f2;border-top:1px solid #3a5a8a;color:#e6e6e6;font-size:12px;line-height:1.45;padding:7px 12px calc(7px + env(safe-area-inset-bottom));white-space:pre-line;pointer-events:none;font-variant-numeric:tabular-nums;box-shadow:0 -4px 12px #0008}
+ #readout.show{display:block}
+ #tip{display:none !important}
+ #chartWrap{margin-top:2px}
+}
+@media (min-width:769px){
+ #readout{display:none !important}
+}

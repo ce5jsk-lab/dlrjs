@@ -1,0 +1,821 @@
+/* dlrjs — PoE2 currency price chart (static/PWA front end) */
+(function () {
+  'use strict';
+
+  var DATA = 'data/';
+  var DIVINE_ID = 'Metadata/Items/Currency/CurrencyModValues';
+  var DIVINE_SID = 'CurrencyModValues';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var META = null, ITEMS = [], BYSID = {}, CATS = [], rawIds = [];
+  var picked = [], series = {}, rateSeries = [];
+  var seriesCache = {}, rankCache = {};
+  var catSel = '';
+  var currentHits = [], activeIdx = -1;
+  var rankData = null, geom = null;
+  var range = { from: 0, to: 9999999999 };
+  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'score', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0 };
+  var readoutTimer = null;
+
+  // ------------------------------------------------------------ formatting
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function fmt(v, d) {
+    if (d === undefined) d = 4;
+    return v == null ? '—' : (+v).toLocaleString('ko-KR', { maximumFractionDigits: d });
+  }
+  function fmtP(v) {
+    if (v == null) return '—';
+    var a = Math.abs(v);
+    if (a >= 100) return (+v).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
+    if (a >= 0.01) return (+v).toLocaleString('ko-KR', { maximumFractionDigits: 4 });
+    return (+v).toPrecision(3);
+  }
+  function pct(v, d) {
+    if (d === undefined) d = 1;
+    return v == null ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(d) + '%';
+  }
+  function kst(ts) {
+    var d = new Date(ts * 1000 + 9 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' +
+      pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()) + ':' + pad2(d.getUTCSeconds());
+  }
+  function kstHM(ts) {
+    if (ts == null) return '—';
+    return kst(ts).slice(0, 16);
+  }
+  function axisLabel(ts) {
+    var d = new Date(ts * 1000 + 9 * 3600 * 1000);
+    return pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+  }
+
+  // ------------------------------------------------------------ data loading
+  function fetchJSON(path, noStore) {
+    return fetch(path, noStore ? { cache: 'no-store' } : undefined).then(function (r) {
+      if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function buildItems() {
+    ITEMS = rawIds.map(function (id) {
+      var sid = id.split('/').pop();
+      var e = (META.dict && META.dict[sid]) || null;
+      return { id: id, sid: sid, ko: e ? e[0] : sid, en: e ? e[1] : sid, fee: e ? e[2] : null, cat: e ? e[3] : '기타' };
+    });
+    BYSID = {};
+    for (var i = 0; i < ITEMS.length; i++) BYSID[ITEMS[i].sid] = ITEMS[i];
+    CATS = (META.categories && META.categories.order) || [];
+  }
+
+  function renderSyncMeta() {
+    var sm = $('syncMeta');
+    if (!sm || !META) return;
+    var c = META.categories || {};
+    sm.textContent = '마지막 갱신 ' + kstHM(META.updatedAtTs) + ' KST · 보관 ' + META.hoursCount + '시간 (' +
+      kstHM(META.firstTs) + ' ~ ' + kstHM(META.latestTs) + ') · 1D→CH ' + fmt(META.rateCh, 2) +
+      ' · 품목 ' + ITEMS.length + '종 / 사전 ' + (c.total || 0) + '종 · 매시간 :17 자동 갱신';
+    sm.className = 'meta';
+  }
+
+  function loadMeta() {
+    return fetchJSON(DATA + 'meta.json', true).then(function (m) {
+      META = m;
+      return fetchJSON(DATA + 'items.json', true);
+    }).then(function (ids) {
+      rawIds = ids || [];
+      buildItems();
+      renderSyncMeta();
+      renderCatTabs();
+      populateCatItems();
+      renderFavs();
+      syncFavBtn();
+    });
+  }
+
+  function getRankFile(days) {
+    if (rankCache[days]) return Promise.resolve(rankCache[days]);
+    return fetchJSON(DATA + 'ranking/' + days + '.json', true).then(function (d) {
+      rankCache[days] = d;
+      return d;
+    });
+  }
+
+  function getSeries(sid) {
+    if (seriesCache[sid]) return Promise.resolve(seriesCache[sid]);
+    return fetchJSON(DATA + 'series/' + encodeURIComponent(sid) + '.json').then(function (d) {
+      var rows = (d.r || []).map(function (r) {
+        return { ts: r[0], div: r[1], divLow: r[2], divHigh: r[3], volDiv: r[4], ch: r[5], volCh: r[6] };
+      });
+      seriesCache[sid] = rows;
+      return rows;
+    }).catch(function (e) {
+      if (/404/.test(String(e))) { seriesCache[sid] = []; return []; }
+      throw e;
+    });
+  }
+
+  function clipRange(rows) {
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.ts >= range.from && r.ts <= range.to) out.push(r);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ categories
+  function nameOf(id) {
+    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].id === id) return ITEMS[i].ko + ' (' + ITEMS[i].en + ')';
+    return String(id).split('/').pop();
+  }
+  function catCount(c) {
+    var n = 0;
+    for (var i = 0; i < ITEMS.length; i++) if (ITEMS[i].cat === c) n++;
+    return n;
+  }
+  function renderCatTabs() {
+    var box = $('catTabs');
+    if (!box) return;
+    var html = '<button data-cat="" role="tab" aria-selected="' + (catSel === '' ? 'true' : 'false') +
+      '" class="' + (catSel === '' ? 'on' : '') + '">전체<span class="cnt">' + ITEMS.length + '</span></button>';
+    CATS.forEach(function (c) {
+      var n = catCount(c);
+      html += '<button data-cat="' + esc(c) + '" role="tab" aria-selected="' + (catSel === c ? 'true' : 'false') +
+        '" class="' + (catSel === c ? 'on' : '') + ((!n && catSel !== c) ? ' zero' : '') + '">' + esc(c) +
+        '<span class="cnt">' + n + '</span></button>';
+    });
+    var other = catCount('기타');
+    if (other && CATS.indexOf('기타') < 0) {
+      html += '<button data-cat="기타" role="tab" aria-selected="' + (catSel === '기타' ? 'true' : 'false') +
+        '" class="' + (catSel === '기타' ? 'on' : '') + '">기타<span class="cnt">' + other + '</span></button>';
+    }
+    box.innerHTML = html;
+    box.querySelectorAll('button').forEach(function (b) { b.onclick = function () { setCat(b.dataset.cat); }; });
+  }
+  function catPool() {
+    if (!catSel) return ITEMS;
+    return ITEMS.filter(function (x) { return x.cat === catSel; });
+  }
+  function populateCatItems() {
+    var sel = $('catItems');
+    if (!sel) return;
+    var cur = picked[0] || '';
+    var list = catPool().slice().sort(function (a, b) { return String(a.ko).localeCompare(String(b.ko), 'ko'); });
+    sel.innerHTML = '<option value="">품목 선택… (' + list.length + ')</option>' +
+      list.map(function (x) {
+        return '<option value="' + esc(x.id) + '"' + (x.id === cur ? ' selected' : '') + '>' +
+          esc(x.ko) + ' (' + esc(x.en) + ')</option>';
+      }).join('');
+  }
+  function syncRankControls() {
+    document.querySelectorAll('[data-minvol]').forEach(function (x) {
+      x.classList.toggle('on', +x.dataset.minvol === +rk.minVol);
+    });
+    var b = $('rkBoth'); if (b) b.checked = !!rk.bothUp;
+    var p = $('rPull'); if (p) p.checked = !!rk.pullback;
+    document.querySelectorAll('[data-pbbase]').forEach(function (x) {
+      x.classList.toggle('on', x.dataset.pbbase === rk.pbBase);
+    });
+    var ss = $('sortSel'); if (ss) ss.value = rk.sort;
+  }
+  function setCat(c) {
+    catSel = c || '';
+    renderCatTabs(); populateCatItems(); closeHits();
+    var rb = $('results'); if (rb) rb.innerHTML = '';
+    if ($('search').value.trim()) searchNow();
+    rk.cat = catSel;
+    var d = catSel ? RankCore.defaultsCat() : RankCore.defaultsAll();
+    rk.minVol = d.minVol; rk.bothUp = d.bothUp; rk.pullback = d.pullback; rk.limit = d.limit; rk.showAll = d.showAll;
+    syncRankControls();
+    return loadRanking();
+  }
+
+  // ------------------------------------------------------------ search
+  function setActive(i, scroll) {
+    if (scroll === undefined) scroll = true;
+    var rows = $('results').querySelectorAll('div');
+    if (!rows.length) return;
+    activeIdx = Math.max(0, Math.min(rows.length - 1, i));
+    rows.forEach(function (d, j) { d.classList.toggle('active', j === activeIdx); });
+    if (scroll && rows[activeIdx].scrollIntoView) rows[activeIdx].scrollIntoView({ block: 'nearest' });
+  }
+  function closeHits() { var r = $('results'); if (r) r.style.display = 'none'; activeIdx = -1; }
+  function chooseHit(i, add) {
+    var it = currentHits[i];
+    if (!it) return;
+    $('search').value = it.ko;
+    closeHits();
+    return pick(it.id, !!add);
+  }
+  function searchNow() {
+    var q = $('search').value.trim().toLowerCase(), box = $('results');
+    currentHits = []; activeIdx = -1;
+    if (!q) { box.innerHTML = ''; box.style.display = 'none'; return; }
+    currentHits = catPool().filter(function (x) {
+      return x.ko.toLowerCase().indexOf(q) >= 0 || x.en.toLowerCase().indexOf(q) >= 0 || x.id.toLowerCase().indexOf(q) >= 0;
+    }).slice(0, 30);
+    box.innerHTML = currentHits.map(function (x, i) {
+      return '<div data-id="' + esc(x.id) + '" data-i="' + i + '">' + esc(x.ko) + ' · ' + esc(x.en) +
+        (x.fee != null ? ' · 골드 ' + x.fee.toLocaleString() : '') + '</div>';
+    }).join('');
+    box.style.display = currentHits.length ? 'block' : 'none';
+    box.querySelectorAll('div').forEach(function (d, i) {
+      d.onmousemove = function () { if (activeIdx !== i) setActive(i, false); };
+      d.onclick = function (ev) { chooseHit(i, !!(ev && ev.altKey)); };
+    });
+    if (currentHits.length) setActive(0, false);
+  }
+
+  // ------------------------------------------------------------ picking / series
+  function markPicked() {
+    document.querySelectorAll('#rankTable tbody tr').forEach(function (tr) { tr.classList.toggle('picked', tr.dataset.id === picked[0]); });
+    document.querySelectorAll('#cardList .card').forEach(function (c) { c.classList.toggle('picked', c.dataset.id === picked[0]); });
+  }
+  function pick(id, add) {
+    if (add) { if (picked.indexOf(id) < 0 && picked.length < 3) picked.push(id); }
+    else picked = [id];
+    $('picked').textContent = picked.map(nameOf).join('  vs  ');
+    populateCatItems();
+    syncFavBtn();
+    markPicked();
+    return loadSeries();
+  }
+  function loadSeries() {
+    var jobs = picked.map(function (id) {
+      var sid = id.split('/').pop();
+      return getSeries(sid).then(function (rows) { series[id] = clipRange(rows); });
+    });
+    return Promise.all(jobs).then(function () {
+      return getSeries(DIVINE_SID);
+    }).then(function (rows) {
+      rateSeries = clipRange(rows);
+      draw();
+      summarize();
+    });
+  }
+
+  function summarize() {
+    var el = $('summary');
+    if (!picked.length) { el.textContent = ''; return; }
+    var s = series[picked[0]];
+    if (!s || !s.length) { el.textContent = '데이터 없음 — 보관 기간 안에 이 품목의 관측이 없습니다.'; return; }
+    var chg = function (arr, k) {
+      var v = arr.filter(function (r) { return r[k] != null; });
+      return v.length > 1 ? (v[v.length - 1][k] / v[0][k] - 1) * 100 : null;
+    };
+    var ext = function (k, fn) {
+      var v = s.filter(function (r) { return r[k] != null; });
+      return v.length ? v.reduce(function (a, r) { return fn(r[k], a[k]) === r[k] ? r : a; }) : { div: null, ts: s[0].ts };
+    };
+    var lo = ext('div', Math.min), hi = ext('div', Math.max);
+    var it = ITEMS.find(function (x) { return x.id === picked[0]; });
+    el.textContent = '기간 등락률 DIV ' + fmt(chg(s, 'div'), 2) + '% · CH ' + fmt(chg(s, 'ch'), 2) + '% | ' +
+      '최저 ' + fmt(lo.div) + ' DIV (' + kst(lo.ts) + ') · 최고 ' + fmt(hi.div) + ' DIV (' + kst(hi.ts) + ') | ' +
+      '고정 골드 수수료 ' + (it && it.fee != null ? it.fee.toLocaleString() + '골드/개' : '미확인');
+  }
+
+  // ------------------------------------------------------------ chart
+  function ma(arr, k, hours) {
+    var lo = 0, sum = 0, cnt = 0;
+    return arr.map(function (r) {
+      while (arr[lo].ts <= r.ts - hours * 3600) {
+        if (arr[lo][k] != null) { sum -= arr[lo][k]; cnt--; }
+        lo++;
+      }
+      if (r[k] != null) { sum += r[k]; cnt++; }
+      return cnt ? sum / cnt : null;
+    });
+  }
+  function renderLegend() {
+    var lg = $('legend');
+    if (!lg) return;
+    var line = function (c, dash) { return '<span class="sw" style="border-top:3px ' + (dash ? 'dashed' : 'solid') + ' ' + c + '"></span>'; };
+    var box = function (c) { return '<span class="swb" style="background:' + c + '"></span>'; };
+    var L = function (t) { return '<span class="lg">' + t + '</span>'; };
+    var main = picked[0] && ITEMS.find(function (x) { return x.id === picked[0]; });
+    var cmp = ['#ff6b9d', '#7be495'];
+    var out = [
+      L(line('#4da3ff') + (main ? esc(main.ko) + ' ' : '') + 'DIV 평균가 (좌측 축)'),
+      L(line('#e8a33d') + 'CH 평균가 (우측 축)'),
+      L(box('#3a5a8a') + '거래량 (개수)')
+    ];
+    picked.slice(1, 3).forEach(function (id, i) {
+      var it = ITEMS.find(function (x) { return x.id === id; });
+      out.push(L(line(cmp[i]) + esc(it ? it.ko : id.split('/').pop()) + ' DIV 평균가'));
+    });
+    if ($('ovRate').checked) out.push(L(line('#b48cff', true) + '1D→CH 환율'));
+    if ($('ovExt').checked) out.push(L(line('#c66', true) + line('#6c6', true) + '저가 / 고가 (이상치 주의)'));
+    if ($('ovMa').checked) out.push(L(line('#fff') + '24시간 이동평균 (DIV)'));
+    lg.innerHTML = out.join('');
+  }
+
+  function isMobile() {
+    try {
+      if (window.matchMedia) return window.matchMedia('(max-width:768px)').matches;
+    } catch (e) {}
+    return (window.innerWidth || 1180) <= 768;
+  }
+
+  function sizeCanvas() {
+    var c = $('chart'), wrap = $('chartWrap');
+    var mob = isMobile();
+    var cssW = (wrap && wrap.clientWidth) || c.clientWidth || 0;
+    if (!cssW) cssW = mob ? 360 : 1180;
+    var cssH = mob ? 300 : 560;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var pw = Math.round(cssW * dpr), ph = Math.round(cssH * dpr);
+    if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+    var ctx = c.getContext('2d');
+    if (ctx && ctx.setTransform) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, W: cssW, H: cssH, mobile: mob };
+  }
+
+  function draw() {
+    renderLegend();
+    var c = $('chart');
+    if (!c) return;
+    var S = sizeCanvas(), ctx = S.ctx, W = S.W, H = S.H, mob = S.mobile;
+    geom = null;
+    ctx.clearRect(0, 0, W, H);
+    ctx.textAlign = 'left';
+    if (!picked.length || !series[picked[0]] || !series[picked[0]].length) {
+      ctx.fillStyle = '#889';
+      ctx.font = (mob ? 12 : 14) + 'px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('랭킹에서 품목을 탭하거나 검색으로 골라 보세요', W / 2, H / 2);
+      ctx.textAlign = 'left';
+      return;
+    }
+    var main = series[picked[0]];
+    var L = mob ? 46 : 78, R = mob ? 46 : 78, T = mob ? 28 : 32, B = mob ? 66 : 90, PW = W - L - R, PH = H - T - B;
+    var tsAll = [];
+    picked.forEach(function (id) { (series[id] || []).forEach(function (r) { tsAll.push(r.ts); }); });
+    var t0 = Math.min.apply(null, tsAll), t1 = Math.max.apply(null, tsAll);
+    var X = function (ts) { return L + (t1 === t0 ? PW / 2 : (ts - t0) / (t1 - t0) * PW); };
+    var vals = function (arr, k) { return arr.map(function (r) { return r[k]; }).filter(function (v) { return v != null; }); };
+    var divV = [];
+    picked.forEach(function (id) { divV = divV.concat(vals(series[id] || [], 'div')); });
+    var chV = vals(main, 'ch');
+    if ($('ovExt').checked) { divV = divV.concat(vals(main, 'divLow'), vals(main, 'divHigh')); }
+    var scale = function (v) {
+      v = v.filter(function (x) { return isFinite(x); });
+      if (!v.length) return [0, 1];
+      var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v);
+      var nonneg = lo >= 0;
+      if (lo === hi) { lo -= Math.abs(lo) * 0.1 || 1; hi += Math.abs(hi) * 0.1 || 1; }
+      var p = (hi - lo) * 0.05;
+      return [nonneg ? Math.max(0, lo - p) : lo - p, hi + p];
+    };
+    var dScale = scale(divV), cScale = chV.length ? scale(chV) : [0, 1];
+    var dLo = dScale[0], dHi = dScale[1], cLo = cScale[0], cHi = cScale[1];
+    var YD = function (v) { return T + PH - (v - dLo) / (dHi - dLo) * PH; };
+    var YC = function (v) { return T + PH - (v - cLo) / (cHi - cLo) * PH; };
+    var fs = mob ? 10 : 12;
+    ctx.font = fs + 'px sans-serif';
+    var ySteps = mob ? 3 : 4;
+    ctx.strokeStyle = '#333';
+    for (var i = 0; i <= ySteps; i++) {
+      var y = T + PH * i / ySteps;
+      ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(L + PW, y); ctx.stroke();
+      ctx.fillStyle = '#9ab';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmt(dHi - (dHi - dLo) * i / ySteps), mob ? 4 : 8, y + 4);
+      ctx.fillText(fmt(cHi - (cHi - cLo) * i / ySteps, 2), L + PW + (mob ? 4 : 8), y + 4);
+    }
+    ctx.fillStyle = '#9ab';
+    ctx.fillText('DIV', mob ? 4 : 8, T - 10);
+    ctx.fillText('CH', L + PW + (mob ? 4 : 8), T - 10);
+    // X axis labels
+    var nx = mob ? 2 : 4;
+    for (var j = 0; j <= nx; j++) {
+      var ts = t0 + (t1 - t0) * j / nx;
+      var lbl = axisLabel(ts);
+      if (j === 0) { ctx.textAlign = 'left'; ctx.fillText(lbl, L, H - B + 20); }
+      else if (j === nx) { ctx.textAlign = 'right'; ctx.fillText(lbl, L + PW, H - B + 20); }
+      else { ctx.textAlign = 'center'; ctx.fillText(lbl, X(ts), H - B + 20); }
+    }
+    ctx.textAlign = 'left';
+    // volume bars (CH market item count, or DIV market)
+    var vols = main.map(function (r) { return r.volCh != null ? r.volCh : (r.volDiv != null ? r.volDiv : 0); });
+    var vMax = Math.max.apply(null, vols.concat([1]));
+    var vh = mob ? 34 : 55;
+    ctx.fillStyle = '#3a5a8a';
+    main.forEach(function (r, i) {
+      var v = vols[i], h = v / vMax * vh;
+      ctx.fillRect(X(r.ts) - 1, H - (mob ? 22 : 30) - h, 2, h);
+    });
+    ctx.fillStyle = '#9ab';
+    ctx.fillText('거래량(개수)', L, H - 6);
+    var line = function (arr, k, Y, color, dash) {
+      ctx.strokeStyle = color; ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      var pen = false;
+      arr.forEach(function (r, i) {
+        var v = typeof k === 'function' ? k(r, i) : r[k];
+        if (v == null) { pen = false; return; }
+        var x = X(r.ts), yy = Y(v);
+        if (pen) ctx.lineTo(x, yy); else ctx.moveTo(x, yy);
+        pen = true;
+      });
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    if ($('ovExt').checked) {
+      line(main, 'divLow', YD, '#c66', [4, 4]);
+      line(main, 'divHigh', YD, '#6c6', [4, 4]);
+      ctx.fillStyle = '#e99';
+      ctx.fillText('저가/고가 점선 — 이상치 주의', L + 8, T + 12);
+    }
+    line(main, 'ch', YC, '#e8a33d');
+    var colors = ['#4da3ff', '#ff6b9d', '#7be495'];
+    picked.forEach(function (id, i) { line(series[id] || [], 'div', YD, colors[i]); });
+    if ($('ovMa').checked) {
+      var m = ma(main, 'div', 24);
+      line(main, function (r, i) { return m[i]; }, YD, '#fff');
+    }
+    if ($('ovRate').checked && rateSeries.length) {
+      var rv = vals(rateSeries, 'ch');
+      var rSc = scale(rv), rLo = rSc[0], rHi = rSc[1];
+      line(rateSeries, 'ch', function (v) { return T + PH - (v - rLo) / (rHi - rLo) * PH; }, '#b48cff', [2, 3]);
+      ctx.fillStyle = '#b48cff';
+      ctx.fillText('1D→CH ' + fmt(rv[rv.length - 1], 1), L + 8, T + 28);
+    }
+    geom = { main: main, X: X, t0: t0, t1: t1, L: L, PW: PW, T: T, PH: PH, H: H };
+  }
+
+  function placeTip(tip, cx, cy, rect) {
+    var pad = 8, ox = 14, oy = 10;
+    var vw = document.documentElement.clientWidth || window.innerWidth || 0;
+    var vh = document.documentElement.clientHeight || window.innerHeight || 0;
+    var tw = tip.offsetWidth || 0, th = tip.offsetHeight || 0;
+    var minX = pad, maxX = vw - pad - tw, minY = pad, maxY = vh - pad - th;
+    if (rect) {
+      minX = Math.max(minX, rect.left + pad); maxX = Math.min(maxX, rect.right - pad - tw);
+      minY = Math.max(minY, rect.top + pad); maxY = Math.min(maxY, rect.bottom - pad - th);
+    }
+    var x = cx + ox, y = cy + oy;
+    if (x > maxX) x = cx - tw - ox;
+    if (y > maxY) y = cy - th - oy;
+    x = Math.min(Math.max(x, minX), Math.max(minX, maxX));
+    y = Math.min(Math.max(y, minY), Math.max(minY, maxY));
+    x = Math.min(Math.max(x, pad), Math.max(pad, vw - pad - tw));
+    y = Math.min(Math.max(y, pad), Math.max(pad, vh - pad - th));
+    tip.style.left = Math.round(x) + 'px'; tip.style.top = Math.round(y) + 'px';
+  }
+
+  function probe(clientX) {
+    if (!geom) return null;
+    var c = $('chart');
+    var r = c.getBoundingClientRect ? c.getBoundingClientRect() : { left: 0, top: 0, right: 0, bottom: 0 };
+    var x = clientX - r.left;
+    if (x < geom.L) x = geom.L;
+    if (x > geom.L + geom.PW) x = geom.L + geom.PW;
+    var ts = geom.t0 + (x - geom.L) / geom.PW * (geom.t1 - geom.t0);
+    var row = geom.main.reduce(function (a, b) { return Math.abs(b.ts - ts) < Math.abs(a.ts - ts) ? b : a; });
+    var rate = rateSeries.reduce(function (a, b) { return !a || Math.abs(b.ts - row.ts) < Math.abs(a.ts - row.ts) ? b : a; }, null);
+    if (rate && Math.abs(rate.ts - row.ts) > 3600) rate = null;
+    return { row: row, rate: rate, rect: r };
+  }
+
+  function tipText(p) {
+    var row = p.row, rate = p.rate;
+    var it = ITEMS.find(function (x) { return x.id === picked[0]; });
+    return kst(row.ts) + '\nCH가 ' + fmt(row.ch, 2) + ' · DIV가 ' + fmt(row.div) + '\n' +
+      '거래량 CH ' + fmt(row.volCh, 0) + '개 · DIV ' + fmt(row.volDiv, 0) + '개\n' +
+      '1D→CH ' + (rate ? fmt(rate.ch, 1) : '—') + ' · 골드 수수료 ' + (it && it.fee != null ? it.fee.toLocaleString() : '미확인');
+  }
+
+  function showReadout(clientX) {
+    var p = probe(clientX);
+    if (!p) return;
+    var ro = $('readout');
+    if (!ro) return;
+    ro.textContent = tipText(p);
+    ro.classList.add('show');
+    if (readoutTimer) { clearTimeout(readoutTimer); readoutTimer = null; }
+  }
+  function hideReadoutSoon() {
+    if (readoutTimer) clearTimeout(readoutTimer);
+    readoutTimer = setTimeout(function () {
+      var ro = $('readout'); if (ro) ro.classList.remove('show');
+      readoutTimer = null;
+    }, 2500);
+  }
+
+  // ------------------------------------------------------------ ranking
+  function renderRanking(d) {
+    document.querySelectorAll('#rankTable th[data-sort]').forEach(function (th) {
+      th.classList.toggle('active', th.dataset.sort === d.sort);
+    });
+    document.querySelectorAll('[data-pbbase]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.pbbase === rk.pbBase);
+    });
+    var ss = $('sortSel'); if (ss) ss.value = rk.sort;
+    var bb = (d.pbBase || 'DIV').toUpperCase();
+    $('pbTh').textContent = '72h 눌림 (' + bb + ')';
+    $('pbTh').title = '최근 72시간 ' + bb + ' 고점 대비 현재가 위치 (클릭 시 깊게 눌린 순)';
+    $('pbNote').textContent = bb;
+    var fmtT = function (ts) { return ts == null ? '—' : kstHM(ts); };
+    var shown = (d.items || []).length;
+    var tail = (d.pullback ? ' · 눌림목 -7~-35%만 (' + bb + ')' : '') + ' · 72h 기준 ' + bb + ' · ' +
+      fmtT(d.windowStart) + ' ~ ' + fmtT(d.windowEnd) + ' · ' + d.elapsedMs + 'ms';
+    if (d.cat) {
+      var total = (d.catTotal != null) ? d.catTotal : (d.showAll ? d.matched : d.totalCandidates);
+      $('rkMeta').textContent = '카테고리 ' + d.cat + ' · ' + shown + '/' + total + '개 표시' +
+        (d.showAll ? '' : ' · 조건 충족 ' + d.matched + '개 / 최소관측 통과 ' + d.totalCandidates + '개 (최소 ' + d.minPts + '관측)') + tail;
+    } else {
+      $('rkMeta').textContent = '조건 충족 ' + d.matched + '개 / 최소관측 통과 ' + d.totalCandidates + '개 (최소 ' + d.minPts + '관측)' + tail;
+    }
+    var tb = $('rankTable').querySelector('tbody');
+    var cl = $('cardList');
+    if (!d.items || !d.items.length) {
+      tb.innerHTML = '<tr><td colspan="12" class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</td></tr>';
+      if (cl) cl.innerHTML = '<div class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</div>';
+      return;
+    }
+    var ob = bb === 'DIV' ? 'CH' : 'DIV';
+    var rowsHtml = [], cardsHtml = [];
+    d.items.forEach(function (it, i) {
+      var dcls = it.divChg == null ? 'muted' : (it.divChg > 0 ? 'up' : 'dn');
+      var ccls = it.chChg == null ? 'muted' : (it.chChg > 0 ? 'up' : 'dn');
+      var mcls = it.mdd == null ? 'muted' : (it.mdd <= -40 ? 'dn' : (it.mdd < 0 ? 'warn' : 'muted'));
+      var pb72 = it.pb72, sweet = pb72 != null && pb72 >= -35 && pb72 <= -7;
+      var pbcls = sweet ? 'num pb-sweet' : (pb72 == null ? 'num pb-none' : 'num');
+      var pbOther = ob === 'CH' ? it.pb72Ch : it.pb72Div;
+      var pbTitle = bb + ' 기준 ' + pct(pb72, 2) + ' · ' + ob + ' 기준 ' + pct(pbOther, 2);
+      var selCls = picked[0] === it.id ? ' class="picked"' : '';
+      rowsHtml.push('<tr' + selCls + ' data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
+        '<td class="rk-no">' + (i + 1) + '</td>' +
+        '<td><div class="ko">' + esc(it.ko) + '</div><div class="en">' + esc(it.en) + '</div></td>' +
+        '<td class="num">' + fmtP(it.lastDiv) + '</td>' +
+        '<td class="num">' + fmtP(it.lastCh) + '</td>' +
+        '<td class="num ' + dcls + '">' + pct(it.divChg) + '</td>' +
+        '<td class="num ' + ccls + '">' + pct(it.chChg) + '</td>' +
+        '<td class="num">' + (it.r2 == null ? '—' : (+it.r2).toFixed(2)) + '</td>' +
+        '<td class="num ' + mcls + '">' + pct(it.mdd) + '</td>' +
+        '<td class="' + pbcls + '" title="' + esc(pbTitle) + '"><div>' + pct(pb72) + '</div><div class="pb-alt">' + ob + ' ' + pct(pbOther) + '</div></td>' +
+        '<td class="num">' + (it.volDPerDay == null ? '—' : Math.round(it.volDPerDay).toLocaleString('ko-KR')) + '</td>' +
+        '<td class="num">' + (it.fee != null ? it.fee.toLocaleString('ko-KR') : '—') + '</td>' +
+        '<td class="num rk-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '</td></tr>');
+      cardsHtml.push('<div class="card' + (picked[0] === it.id ? ' picked' : '') + '" role="button" tabindex="0" data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
+        '<div class="c-top"><span class="c-rank">' + (i + 1) + '</span><span class="c-ko">' + esc(it.ko) + '</span>' +
+        '<span class="c-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '점</span></div>' +
+        '<div class="c-mid"><span><span class="lbl">DIV</span>' + fmtP(it.lastDiv) + '</span>' +
+        '<span><span class="lbl">CH</span>' + fmtP(it.lastCh) + '</span>' +
+        '<span class="' + dcls + '"><span class="lbl">DIV</span>' + pct(it.divChg) + '</span>' +
+        '<span class="' + ccls + '"><span class="lbl">CH</span>' + pct(it.chChg) + '</span></div>' +
+        '<div class="c-bot"><span class="' + (sweet ? 'pb-sweet' : '') + '">72h 눌림 ' + bb + ' ' + pct(pb72) + '</span>' +
+        '<span>거래량 ' + (it.volDPerDay == null ? '—' : Math.round(it.volDPerDay).toLocaleString('ko-KR')) + 'D/일</span>' +
+        '<span class="c-en">' + esc(it.en) + '</span></div></div>');
+    });
+    tb.innerHTML = rowsHtml.join('');
+    if (cl) cl.innerHTML = cardsHtml.join('');
+  }
+
+  function loadRanking() {
+    var metaEl = $('rkMeta');
+    if (metaEl) metaEl.textContent = '불러오는 중…';
+    return getRankFile(rk.days).then(function (file) {
+      rankData = RankCore.applyRanking(file, {
+        days: rk.days, minVolD: rk.minVol, bothUp: rk.bothUp, pullback: rk.pullback,
+        pbBase: rk.pbBase, sort: rk.sort, limit: rk.limit, cat: rk.cat, showAll: rk.showAll
+      }, { bySid: BYSID });
+      renderRanking(rankData);
+      return rankData;
+    }).catch(function (e) {
+      if (metaEl) metaEl.textContent = '랭킹 불러오기 실패: ' + e;
+      var tb = $('rankTable'); if (tb) tb.querySelector('tbody').innerHTML = '';
+      var cl = $('cardList'); if (cl) cl.innerHTML = '';
+    });
+  }
+
+  // ------------------------------------------------------------ favorites
+  function favs() {
+    try { return JSON.parse(localStorage.getItem('poe2favs') || '[]'); } catch (e) { return []; }
+  }
+  function renderFavs() {
+    var box = $('favs');
+    if (!box) return;
+    box.innerHTML = favs().map(function (id) {
+      return '<span class="chip" data-id="' + esc(id) + '">' + esc(nameOf(id)) + '</span>';
+    }).join(' ');
+    box.querySelectorAll('.chip').forEach(function (ch) {
+      ch.onclick = function () { return pick(ch.dataset.id, false); };
+    });
+  }
+  function syncFavBtn() {
+    var b = $('fav');
+    if (!b) return;
+    b.textContent = (picked.length && favs().indexOf(picked[0]) >= 0) ? '★ 즐겨찾기' : '☆ 즐겨찾기';
+  }
+  function toggleFav() {
+    if (!picked.length) return;
+    var f = favs();
+    f = f.indexOf(picked[0]) >= 0 ? f.filter(function (x) { return x !== picked[0]; }) : f.concat([picked[0]]);
+    try { localStorage.setItem('poe2favs', JSON.stringify(f)); } catch (e) {}
+    renderFavs();
+    syncFavBtn();
+  }
+
+  // ------------------------------------------------------------ refresh
+  function refreshAll() {
+    seriesCache = {}; rankCache = {};
+    return loadMeta().then(function () {
+      if (picked.length) return loadSeries();
+      return null;
+    }).then(function () {
+      return loadRanking();
+    });
+  }
+
+  // ------------------------------------------------------------ wiring
+  function bind() {
+    var search = $('search');
+    if (search) {
+      search.oninput = searchNow;
+      search.onkeydown = function (e) {
+        if (e.isComposing || e.keyCode === 229) return;
+        var box = $('results'), open = box.style.display !== 'none' && currentHits.length > 0;
+        if (e.key === 'ArrowDown') { if (!open) return; e.preventDefault(); setActive(activeIdx < 0 ? 0 : (activeIdx + 1) % currentHits.length); }
+        else if (e.key === 'ArrowUp') { if (!open) return; e.preventDefault(); setActive(activeIdx <= 0 ? currentHits.length - 1 : activeIdx - 1); }
+        else if (e.key === 'Enter') { if (!open) return; e.preventDefault(); chooseHit(activeIdx >= 0 ? activeIdx : 0, e.altKey); }
+        else if (e.key === 'Escape') { if (box.style.display !== 'none') { e.preventDefault(); closeHits(); } }
+      };
+    }
+    var ci = $('catItems');
+    if (ci) ci.onchange = function (e) {
+      var id = e.target.value;
+      if (!id) return;
+      var it = ITEMS.find(function (x) { return x.id === id; });
+      if (it) $('search').value = it.ko;
+      closeHits();
+      return pick(id, false);
+    };
+    document.addEventListener('mousedown', function (e) {
+      var t = e.target;
+      if (t === search || (t.closest && t.closest('#results'))) return;
+      if ($('results').style.display !== 'none') closeHits();
+    });
+    document.querySelectorAll('[data-days]').forEach(function (b) {
+      b.onclick = function () { applyChartDays(+b.dataset.days); return loadSeries(); };
+    });
+    var cbtn = $('custom');
+    if (cbtn) cbtn.onclick = function () {
+      var f = $('from').value, t = $('to').value;
+      if (!f || !t) return;
+      range = { from: Math.floor(new Date(f).getTime() / 1000), to: Math.floor(new Date(t).getTime() / 1000) };
+      return loadSeries();
+    };
+    ['ovRate', 'ovExt', 'ovMa'].forEach(function (id) { var el = $(id); if (el) el.onchange = draw; });
+    var fav = $('fav'); if (fav) fav.onclick = toggleFav;
+    var rb = $('refreshBtn');
+    if (rb) rb.onclick = function () {
+      var msg = $('refreshMsg'); if (msg) msg.textContent = '새로고침 중…';
+      return refreshAll().then(function () {
+        if (msg) msg.textContent = '완료 (' + kstHM(META.latestTs) + ' 기준)';
+      }).catch(function (e) { if (msg) msg.textContent = '실패: ' + e; });
+    };
+    document.querySelectorAll('[data-rkdays]').forEach(function (b) {
+      b.onclick = function () {
+        document.querySelectorAll('[data-rkdays]').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        rk.days = +b.dataset.rkdays;
+        return loadRanking();
+      };
+    });
+    document.querySelectorAll('[data-minvol]').forEach(function (b) {
+      b.onclick = function () {
+        document.querySelectorAll('[data-minvol]').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        rk.minVol = +b.dataset.minvol;
+        return loadRanking();
+      };
+    });
+    var both = $('rkBoth'); if (both) both.onchange = function () { rk.bothUp = both.checked ? 1 : 0; return loadRanking(); };
+    var pull = $('rPull'); if (pull) pull.onchange = function () { rk.pullback = pull.checked ? 1 : 0; return loadRanking(); };
+    document.querySelectorAll('[data-pbbase]').forEach(function (b) {
+      b.onclick = function () { rk.pbBase = b.dataset.pbbase; return loadRanking(); };
+    });
+    var rr = $('rkRefresh'); if (rr) rr.onclick = function () { return refreshAll(); };
+    document.querySelectorAll('#rankTable th[data-sort]').forEach(function (th) {
+      th.onclick = function () { rk.sort = th.dataset.sort; return loadRanking(); };
+    });
+    var ss = $('sortSel');
+    if (ss) ss.onchange = function () { rk.sort = ss.value; return loadRanking(); };
+
+    var tb = $('rankTable') && $('rankTable').querySelector('tbody');
+    if (tb) tb.onclick = function (ev) {
+      var tr = ev.target.closest ? ev.target.closest('tr') : null;
+      if (!tr || !tr.dataset.id) return;
+      var add = !!ev.altKey;
+      if (!add) $('search').value = tr.dataset.ko || '';
+      var p = pick(tr.dataset.id, add);
+      var c = $('chart'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return p;
+    };
+    var cl = $('cardList');
+    if (cl) {
+      cl.onclick = function (ev) {
+        var card = ev.target.closest ? ev.target.closest('.card') : null;
+        if (!card || !card.dataset.id) return;
+        $('search').value = card.dataset.ko || '';
+        var p = pick(card.dataset.id, false);
+        var c = $('chart'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return p;
+      };
+      cl.onkeydown = function (ev) {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        var card = ev.target.closest ? ev.target.closest('.card') : null;
+        if (!card || !card.dataset.id) return;
+        if (ev.preventDefault) ev.preventDefault();
+        $('search').value = card.dataset.ko || '';
+        pick(card.dataset.id, false);
+        var c = $('chart'); if (c && c.scrollIntoView) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    }
+
+    // desktop hover tooltip
+    var chart = $('chart');
+    if (chart) {
+      chart.onmousemove = function (e) {
+        if (e && e.pointerType === 'touch') return;
+        if (!geom) return;
+        var p = probe(e.clientX);
+        if (!p) return;
+        var tip = $('tip');
+        tip.textContent = tipText(p);
+        tip.style.display = 'block';
+        placeTip(tip, e.clientX, e.clientY, p.rect);
+      };
+      chart.onmouseleave = function () { var t = $('tip'); if (t) t.style.display = 'none'; };
+
+      // touch scrub -> fixed readout bar (not covered by the finger)
+      if (chart.addEventListener) {
+        var touching = false;
+        chart.addEventListener('pointerdown', function (e) {
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') { touching = true; showReadout(e.clientX); }
+        });
+        chart.addEventListener('pointermove', function (e) {
+          if (touching) showReadout(e.clientX);
+        });
+        var endTouch = function () { if (touching) { touching = false; hideReadoutSoon(); } };
+        chart.addEventListener('pointerup', endTouch);
+        chart.addEventListener('pointercancel', endTouch);
+      }
+    }
+    if (window.addEventListener) {
+      window.addEventListener('resize', function () { draw(); });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        var ro = new ResizeObserver(function () { draw(); });
+        var wrap = $('chartWrap');
+        if (wrap) ro.observe(wrap);
+      } catch (e) {}
+    }
+  }
+
+  function applyChartDays(d) {
+    document.querySelectorAll('[data-days]').forEach(function (x) {
+      x.classList.toggle('on', +x.dataset.days === d);
+    });
+    var anchor = (META && META.latestTs) ? META.latestTs : Math.floor(Date.now() / 1000);
+    range = d ? { from: anchor - d * 86400, to: anchor + 3600 } : { from: 0, to: anchor + 3600 };
+  }
+
+  function registerSW() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    try {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    } catch (e) {}
+  }
+
+  function init() {
+    bind();
+    return loadMeta().then(function () {
+      return loadRanking();
+    }).then(function () {
+      registerSW();
+      return true;
+    }).catch(function (e) {
+      var sm = $('syncMeta');
+      if (sm) { sm.className = 'meta warn'; sm.textContent = '데이터를 불러오지 못했습니다: ' + e; }
+      throw e;
+    });
+  }
+
+  window.App = {
+    init: init, setCat: setCat, pick: pick, loadRanking: loadRanking, loadSeries: loadSeries,
+    applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
+    chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
+    state: function () { return { rk: rk, catSel: catSel, picked: picked, range: range, rankData: rankData }; },
+    _internals: function () { return { META: META, ITEMS: ITEMS, CATS: CATS, BYSID: BYSID }; }
+  };
+
+  if (typeof document !== 'undefined' && document.getElementById && window.__DLRJS_NO_AUTOINIT__ !== true) init();
+})();
