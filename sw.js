@@ -1,4 +1,4 @@
-/* dlrjs service worker — app shell cache-first (v2 = new shell), data network-first with HTTP cache bypass. */
+/* dlrjs service worker — v2 caches; data and app shell are network-first (bypassing stale caches), cache only when offline. */
 const SHELL_CACHE = 'dlrjs-shell-v2';
 const DATA_CACHE = 'dlrjs-data-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './ranking.js',
@@ -33,10 +33,15 @@ self.addEventListener('fetch', (e) => {
     }).catch(() => caches.match(key).then((hit) => hit || caches.match(req, { ignoreSearch: true }))));
     return;
   }
-  // shell: cache first, refresh in background
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-    const copy = res.clone();
-    caches.open(SHELL_CACHE).then((c) => c.put(req, copy));
+  // shell (index.html, app.js, style.css, ...): network first so a new deploy reaches installed PWAs on the next
+  // online load; the cached copy is the offline fallback. Navigation requests are fetched as-is (a Request with
+  // mode 'navigate' cannot be re-constructed with an init); other assets revalidate through the HTTP cache.
+  const fetchOpts = req.mode === 'navigate' ? undefined : { cache: 'no-cache' };
+  e.respondWith(fetch(req, fetchOpts).then((res) => {
+    if (res && res.ok) {
+      const copy = res.clone();
+      caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    }
     return res;
-  }).catch(() => caches.match('./index.html'))));
+  }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html'))));
 });
