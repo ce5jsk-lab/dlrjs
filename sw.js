@@ -1,6 +1,6 @@
-/* dlrjs service worker — app shell first, data network-first (hourly updates). */
-const SHELL_CACHE = 'dlrjs-shell-v1';
-const DATA_CACHE = 'dlrjs-data-v1';
+/* dlrjs service worker — app shell cache-first (v2 = new shell), data network-first with HTTP cache bypass. */
+const SHELL_CACHE = 'dlrjs-shell-v2';
+const DATA_CACHE = 'dlrjs-data-v2';
 const SHELL = ['./', './index.html', './style.css', './app.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -21,12 +21,16 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   const isData = url.pathname.indexOf('/data/') >= 0;
   if (isData) {
-    // network first, fall back to last cached copy when offline
-    e.respondWith(fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(DATA_CACHE).then((c) => c.put(req, copy));
+    // Network first, bypassing the HTTP cache (GitHub Pages sends max-age=600): hourly updates must be visible at once.
+    // The copy is stored under the path without the ?v=/?t= cache-buster so old versions do not pile up; offline falls back to it.
+    const key = url.origin + url.pathname;
+    e.respondWith(fetch(req, { cache: 'no-store' }).then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(DATA_CACHE).then((c) => c.put(key, copy)).catch(() => {});
+      }
       return res;
-    }).catch(() => caches.match(req)));
+    }).catch(() => caches.match(key).then((hit) => hit || caches.match(req, { ignoreSearch: true }))));
     return;
   }
   // shell: cache first, refresh in background

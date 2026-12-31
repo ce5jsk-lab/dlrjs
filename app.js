@@ -17,6 +17,13 @@
   var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'score', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0 };
   var readoutTimer = null;
 
+  // ------------------------------------------------------------ holdings state
+  var HOLD = null, HOLD_ERR = null, holdBySid = {}, holdByMarket = {};
+  var HOLD_TAB = '__holdings__';
+  var chartGuides = [];
+  var RANK_TITLE_HTML = '📈 우상향 랭킹 <span class="sub">(기간 안에 꾸준히 오르는 품목 · 보관 최근 14일)</span>';
+  var HOLD_TITLE_HTML = '💼 보유 종목 <span class="sub">(승권·제리·톰 · 시간당 평균 시세 기준 · holdings.json)</span>';
+
   // ------------------------------------------------------------ formatting
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -24,15 +31,28 @@
     });
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  /* Deterministic number formatting (fixed decimals, trailing zeros trimmed, thousands grouping).
+   * Independent of Intl/toLocaleString so every engine renders the same text. */
+  function numFmt(v, d) {
+    v = +v;
+    if (!isFinite(v)) return '—';
+    var neg = v < 0;
+    var s = Math.abs(v).toFixed(d);
+    if (s.indexOf('.') >= 0) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    var parts = s.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    var body = parts.join('.');
+    return (neg && body !== '0') ? '-' + body : body;
+  }
   function fmt(v, d) {
     if (d === undefined) d = 4;
-    return v == null ? '—' : (+v).toLocaleString('ko-KR', { maximumFractionDigits: d });
+    return v == null ? '—' : numFmt(v, d);
   }
   function fmtP(v) {
     if (v == null) return '—';
     var a = Math.abs(v);
-    if (a >= 100) return (+v).toLocaleString('ko-KR', { maximumFractionDigits: 2 });
-    if (a >= 0.01) return (+v).toLocaleString('ko-KR', { maximumFractionDigits: 4 });
+    if (a >= 100) return numFmt(v, 2);
+    if (a >= 0.01) return numFmt(v, 4);
     return (+v).toPrecision(3);
   }
   function pct(v, d) {
@@ -54,6 +74,13 @@
   }
 
   // ------------------------------------------------------------ data loading
+  /* Cache-busting: GitHub Pages serves max-age=600, and installed PWAs keep old copies.
+   * Data requests always bypass the HTTP cache (no-store) and carry the meta stamp ?v= so the
+   * service worker / browser never hand back the previous hour's JSON after an update. */
+  function bustUrl(path) {
+    var v = (META && META.updatedAtTs != null) ? String(META.updatedAtTs) : String(Date.now());
+    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(v);
+  }
   function fetchJSON(path, noStore) {
     return fetch(path, noStore ? { cache: 'no-store' } : undefined).then(function (r) {
       if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
@@ -83,9 +110,10 @@
   }
 
   function loadMeta() {
-    return fetchJSON(DATA + 'meta.json', true).then(function (m) {
+    var stamp = Date.now();
+    return fetchJSON(DATA + 'meta.json?t=' + stamp, true).then(function (m) {
       META = m;
-      return fetchJSON(DATA + 'items.json', true);
+      return fetchJSON(DATA + 'items.json?t=' + stamp, true);
     }).then(function (ids) {
       rawIds = ids || [];
       buildItems();
@@ -99,7 +127,7 @@
 
   function getRankFile(days) {
     if (rankCache[days]) return Promise.resolve(rankCache[days]);
-    return fetchJSON(DATA + 'ranking/' + days + '.json', true).then(function (d) {
+    return fetchJSON(bustUrl(DATA + 'ranking/' + days + '.json'), true).then(function (d) {
       rankCache[days] = d;
       return d;
     });
@@ -107,7 +135,7 @@
 
   function getSeries(sid) {
     if (seriesCache[sid]) return Promise.resolve(seriesCache[sid]);
-    return fetchJSON(DATA + 'series/' + encodeURIComponent(sid) + '.json').then(function (d) {
+    return fetchJSON(bustUrl(DATA + 'series/' + encodeURIComponent(sid) + '.json'), true).then(function (d) {
       var rows = (d.r || []).map(function (r) {
         return { ts: r[0], div: r[1], divLow: r[2], divHigh: r[3], volDiv: r[4], ch: r[5], volCh: r[6] };
       });
@@ -117,6 +145,95 @@
       if (/404/.test(String(e))) { seriesCache[sid] = []; return []; }
       throw e;
     });
+  }
+
+  // ------------------------------------------------------------ holdings data
+  function loadHoldings() {
+    return fetchJSON(bustUrl(DATA + 'holdings.json'), true).then(function (d) {
+      HOLD = (d && typeof d === 'object') ? d : { items: [] };
+      HOLD_ERR = null;
+    }).catch(function (e) {
+      HOLD_ERR = String(e);
+      if (!HOLD) HOLD = { items: [] };
+    }).then(function () {
+      holdBySid = {}; holdByMarket = {};
+      var arr = (HOLD && HOLD.items) || [];
+      for (var i = 0; i < arr.length; i++) {
+        var h = arr[i];
+        if (!h || h.status === 'sold') continue;
+        if (h.sid) holdBySid[h.sid] = h;
+        if (h.marketId) holdByMarket[h.marketId] = h;
+      }
+      renderCatTabs();
+      populateCatItems();
+      renderHoldBar();
+      return HOLD;
+    });
+  }
+  function holdItems() {
+    var out = [], arr = (HOLD && HOLD.items) || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].status !== 'sold') out.push(arr[i]);
+    }
+    return out;
+  }
+  function holdActiveCount() { return holdItems().length; }
+  function holdOfSid(sid) { return holdBySid[sid] || null; }
+  function holdOfItem(id) {
+    if (!id) return null;
+    if (holdByMarket[id]) return holdByMarket[id];
+    var sid = String(id).split('/').pop();
+    return holdBySid[sid] || null;
+  }
+  function lastPrice(rows) {
+    var o = { ts: null, div: null, ch: null, divTs: null, chTs: null };
+    if (!rows || !rows.length) return o;
+    o.ts = rows[rows.length - 1].ts;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var r = rows[i];
+      if (o.div == null && r.div != null) { o.div = r.div; o.divTs = r.ts; }
+      if (o.ch == null && r.ch != null) { o.ch = r.ch; o.chTs = r.ts; }
+      if (o.div != null && o.ch != null) break;
+    }
+    return o;
+  }
+  /* P&L in the buy currency plus its cross-rate equivalent (META.rateCh = CH per 1 DIV). */
+  function holdStats(h, last, rateCh) {
+    var o = {
+      div: last ? last.div : null, ch: last ? last.ch : null, ts: last ? last.ts : null,
+      hasRate: (rateCh != null && isFinite(rateCh) && rateCh > 0),
+      curBuy: null, curOther: null, cost: null, value: null,
+      pnl: null, pnlPct: null, pnlCross: null, pnlCrossCur: null,
+      targetCur: null, targetDist: null, targetDistPct: null, progress: null
+    };
+    var qty = h && h.qty != null ? +h.qty : null;
+    if (h && h.buyUnit != null) {
+      o.curBuy = h.buyCurrency === 'CH' ? o.ch : o.div;
+      o.curOther = h.buyCurrency === 'CH' ? o.div : o.ch;
+      o.cost = qty != null ? (+h.buyUnit) * qty : null;
+      if (o.curBuy != null && qty != null) {
+        o.value = o.curBuy * qty;
+        o.pnl = (o.curBuy - h.buyUnit) * qty;
+        o.pnlPct = h.buyUnit > 0 ? (o.curBuy / h.buyUnit - 1) * 100 : null;
+      }
+      if (o.hasRate && o.pnl != null) {
+        if (h.buyCurrency === 'CH') { o.pnlCrossCur = 'DIV'; o.pnlCross = o.pnl / rateCh; }
+        else { o.pnlCrossCur = 'CH'; o.pnlCross = o.pnl * rateCh; }
+      }
+    } else if (h) {
+      o.curOther = h.buyCurrency === 'CH' ? o.div : o.ch;
+    }
+    if (h && h.targetUnit != null) {
+      o.targetCur = h.targetCurrency === 'CH' ? o.ch : o.div;
+      if (o.targetCur != null) {
+        o.targetDist = h.targetUnit - o.targetCur;
+        o.targetDistPct = o.targetCur > 0 ? (h.targetUnit / o.targetCur - 1) * 100 : null;
+      }
+      if (h.buyUnit != null && h.buyCurrency === h.targetCurrency && o.targetCur != null && h.targetUnit !== h.buyUnit) {
+        o.progress = Math.max(0, Math.min(1, (o.targetCur - h.buyUnit) / (h.targetUnit - h.buyUnit)));
+      }
+    }
+    return o;
   }
 
   function clipRange(rows) {
@@ -141,7 +258,10 @@
   function renderCatTabs() {
     var box = $('catTabs');
     if (!box) return;
-    var html = '<button data-cat="" role="tab" aria-selected="' + (catSel === '' ? 'true' : 'false') +
+    var nHold = holdActiveCount();
+    var html = '<button data-cat="' + HOLD_TAB + '" role="tab" aria-selected="' + (catSel === HOLD_TAB ? 'true' : 'false') +
+      '" class="holdTab' + (catSel === HOLD_TAB ? ' on' : '') + '" title="보유 중인 종목 (holdings.json)">💼 보유<span class="cnt">' + nHold + '</span></button>';
+    html += '<button data-cat="" role="tab" aria-selected="' + (catSel === '' ? 'true' : 'false') +
       '" class="' + (catSel === '' ? 'on' : '') + '">전체<span class="cnt">' + ITEMS.length + '</span></button>';
     CATS.forEach(function (c) {
       var n = catCount(c);
@@ -157,7 +277,14 @@
     box.innerHTML = html;
     box.querySelectorAll('button').forEach(function (b) { b.onclick = function () { setCat(b.dataset.cat); }; });
   }
+  function holdPool() {
+    return holdItems().map(function (h) {
+      var e = BYSID[h.sid] || null;
+      return e || { id: holdFullId(h), sid: h.sid, ko: h.name || h.sid, en: h.name || h.sid, fee: null, cat: '보유' };
+    });
+  }
   function catPool() {
+    if (catSel === HOLD_TAB) return holdPool();
     if (!catSel) return ITEMS;
     return ITEMS.filter(function (x) { return x.cat === catSel; });
   }
@@ -169,7 +296,7 @@
     sel.innerHTML = '<option value="">품목 선택… (' + list.length + ')</option>' +
       list.map(function (x) {
         return '<option value="' + esc(x.id) + '"' + (x.id === cur ? ' selected' : '') + '>' +
-          esc(x.ko) + ' (' + esc(x.en) + ')</option>';
+          ((x.sid && holdOfSid(x.sid)) ? '💼 ' : '') + esc(x.ko) + ' (' + esc(x.en) + ')</option>';
       }).join('');
   }
   function syncRankControls() {
@@ -183,16 +310,154 @@
     });
     var ss = $('sortSel'); if (ss) ss.value = rk.sort;
   }
+  function isHoldTab() { return catSel === HOLD_TAB; }
+  function setHoldView(on) {
+    var rb = $('rankBody'); if (rb) rb.classList.toggle('off', !!on);
+    var hw = $('holdingsWrap'); if (hw) hw.classList.toggle('off', !on);
+    var rt = $('rankTitle'); if (rt) rt.innerHTML = on ? HOLD_TITLE_HTML : RANK_TITLE_HTML;
+  }
   function setCat(c) {
     catSel = c || '';
     renderCatTabs(); populateCatItems(); closeHits();
     var rb = $('results'); if (rb) rb.innerHTML = '';
     if ($('search').value.trim()) searchNow();
+    if (isHoldTab()) {
+      setHoldView(true);
+      return renderHoldings();
+    }
+    setHoldView(false);
     rk.cat = catSel;
     var d = catSel ? RankCore.defaultsCat() : RankCore.defaultsAll();
     rk.minVol = d.minVol; rk.bothUp = d.bothUp; rk.pullback = d.pullback; rk.limit = d.limit; rk.showAll = d.showAll;
     syncRankControls();
     return loadRanking();
+  }
+
+  // ------------------------------------------------------------ holdings view
+  function holdFullId(h) {
+    if (!h) return '';
+    return (h.sid && BYSID[h.sid] && BYSID[h.sid].id) || h.marketId || (h.sid ? 'Metadata/Items/' + h.sid : '');
+  }
+  function ownerClass(o) {
+    if (o === '승권') return 'o-user';
+    if (o === '제리') return 'o-jerry';
+    if (o === '톰') return 'o-tom';
+    return 'o-other';
+  }
+  function curSym(cur) { return String(cur == null ? '' : cur).toUpperCase() === 'CH' ? 'CH' : 'DIV'; }
+  function signed(v) { return (v > 0 ? '+' : '') + fmtP(v); }
+  function shortTs(ts) { return ts == null ? '—' : kst(ts).slice(5, 16); }
+  function pnlClass(v) { return v == null ? 'muted' : (v > 0 ? 'up' : (v < 0 ? 'dn' : 'muted')); }
+
+  function holdPriceText(st) {
+    return (st.div != null ? fmtP(st.div) + ' DIV' : '—') + ' · ' + (st.ch != null ? fmtP(st.ch) + ' CH' : '—');
+  }
+  function holdBuyText(h) {
+    return h.buyUnit != null ? fmtP(h.buyUnit) + ' ' + curSym(h.buyCurrency) : '미확인';
+  }
+  function holdPnlText(h, st) {
+    if (h.buyUnit == null) return '— (매수가 미확인)';
+    if (st.pnl == null) return '—';
+    return signed(st.pnl) + ' ' + curSym(h.buyCurrency) + ' (' + pct(st.pnlPct, 1) + ')';
+  }
+  function holdCrossText(st, rate) {
+    if (st.pnlCross == null) return '';
+    return '≈ ' + signed(st.pnlCross) + ' ' + st.pnlCrossCur + ' (1D→CH ' + fmt(rate, 2) + ')';
+  }
+  function holdTargetText(h, st) {
+    if (h.targetUnit == null) return '—';
+    return fmtP(h.targetUnit) + ' ' + curSym(h.targetCurrency);
+  }
+  function holdTargetNote(h, st) {
+    var parts = [];
+    if (h.targetUnit != null && st.targetDist != null) {
+      parts.push(signed(st.targetDist) + ' ' + curSym(h.targetCurrency) + ' (' + pct(st.targetDistPct, 1) + ') 남음');
+    }
+    if (h.targetNote) parts.push(h.targetNote);
+    return parts.join(' · ');
+  }
+
+  function holdCardHtml(h, rate) {
+    var st = holdStats(h, lastPrice(seriesCache[h.sid] || []), rate);
+    var name = h.name || (BYSID[h.sid] ? BYSID[h.sid].ko : h.sid);
+    var fid = holdFullId(h);
+    var sel = picked[0] && picked[0] === fid;
+    var html = '<div class="holdCard' + (sel ? ' picked' : '') + '" role="button" tabindex="0" data-id="' + esc(fid) + '" data-ko="' + esc(name) + '">' +
+      '<div class="h-top"><span class="owner ' + ownerClass(h.owner) + '">' + esc(h.owner || '?') + '</span>' +
+      (h.round ? '<span class="h-round">' + esc(h.round) + '</span>' : '') +
+      '<span class="h-name">' + esc(name) + '</span>' +
+      '<span class="h-qty">' + (h.qty != null ? fmt(h.qty, 0) + '개' : '') + '</span></div>' +
+      '<div class="h-rows">' +
+      '<div class="h-row"><span class="k">매수</span><span class="v">' + esc(holdBuyText(h)) + '</span><span class="note">' + esc(h.buyNote || '') + '</span></div>' +
+      '<div class="h-row"><span class="k">현재</span><span class="v">' + esc(holdPriceText(st)) + '</span><span class="note">' + esc(shortTs(st.ts)) + ' 평균</span></div>' +
+      '<div class="h-row"><span class="k">평가손익</span><span class="v ' + pnlClass(st.pnl) + '">' + esc(holdPnlText(h, st)) + '</span>' +
+        (st.pnlCross != null ? '<span class="note">' + esc(holdCrossText(st, rate)) + '</span>' : '') + '</div>' +
+      '<div class="h-row"><span class="k">목표</span><span class="v">' + esc(holdTargetText(h, st)) + '</span><span class="note">' + esc(holdTargetNote(h, st)) + '</span></div>' +
+      '</div>';
+    if (st.progress != null) {
+      var pp = Math.round(st.progress * 100);
+      html += '<div class="h-target"><div class="h-bar"><i style="width:' + pp + '%"></i></div>' +
+        '<div class="h-prog"><span>매수 ' + fmtP(h.buyUnit) + ' ' + curSym(h.buyCurrency) + '</span><span>' + pp + '%</span><span>목표 ' + fmtP(h.targetUnit) + ' ' + curSym(h.targetCurrency) + '</span></div></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function renderHoldings() {
+    var box = $('holdingsWrap');
+    if (!box) return Promise.resolve();
+    var items = holdItems();
+    if (!items.length) {
+      box.innerHTML = '<div class="rk-empty">' + (HOLD_ERR ? '보유 데이터를 불러오지 못했습니다: ' + esc(HOLD_ERR) : '보유 중인 종목이 없습니다.') + '</div>';
+      return Promise.resolve();
+    }
+    return Promise.all(items.map(function (h) {
+      return getSeries(h.sid).catch(function () { return []; });
+    })).then(function () {
+      var rate = META ? META.rateCh : null;
+      var html = '<div class="holdGrid">' + items.map(function (h) { return holdCardHtml(h, rate); }).join('') + '</div>';
+      html += '<p class="holdNote">' + (HOLD && HOLD.updatedAt ? '보유 목록 갱신 ' + esc(String(HOLD.updatedAt).replace('T', ' ').slice(0, 16)) + ' · ' : '') +
+        esc((HOLD && HOLD.note) || '') + '</p>';
+      html += '<p class="fineprint holdDisclaimer">시간당 평균 시세 기준 추정치 · 실시간 호가창 체결가/골드 수수료 별도 · 공개 저장소(holdings.json)</p>';
+      box.innerHTML = html;
+      box.querySelectorAll('.holdCard').forEach(function (c) {
+        var go = function () {
+          $('search').value = c.dataset.ko || '';
+          var p = pick(c.dataset.id, false);
+          var ch = $('chart'); if (ch && ch.scrollIntoView) ch.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return p;
+        };
+        c.onclick = go;
+        c.onkeydown = function (ev) {
+          if (ev.key !== 'Enter' && ev.key !== ' ') return;
+          if (ev.preventDefault) ev.preventDefault();
+          go();
+        };
+      });
+      markPicked();
+      return true;
+    });
+  }
+
+  function renderHoldBar() {
+    var bar = $('holdBar');
+    if (!bar) return;
+    var h = holdOfItem(picked[0]);
+    if (!h) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    var st = holdStats(h, lastPrice(seriesCache[h.sid] || []), META ? META.rateCh : null);
+    var name = h.name || (BYSID[h.sid] ? BYSID[h.sid].ko : h.sid);
+    var out = [];
+    out.push('<span class="hb-item"><span class="owner ' + ownerClass(h.owner) + '">' + esc(h.owner || '?') + '</span>' +
+      (h.round ? ' <span class="h-round">' + esc(h.round) + '</span>' : '') + ' <b>' + esc(name) + '</b> ' + (h.qty != null ? fmt(h.qty, 0) + '개' : '') + '</span>');
+    out.push('<span class="hb-sep"></span>');
+    out.push('<span class="hb-item"><span class="hb-k">매수</span><b>' + esc(holdBuyText(h)) + '</b></span>');
+    out.push('<span class="hb-item"><span class="hb-k">현재</span><b>' + esc(holdPriceText(st)) + '</b> <span class="hb-sub">' + esc(shortTs(st.ts)) + ' 평균</span></span>');
+    out.push('<span class="hb-item"><span class="hb-k">목표</span><b>' + esc(holdTargetText(h, st)) + '</b>' +
+      (st.targetDist != null ? ' <span class="hb-sub">' + esc(signed(st.targetDist) + ' ' + curSym(h.targetCurrency) + ' (' + pct(st.targetDistPct, 1) + ') 남음') + '</span>' : '') + '</span>');
+    out.push('<span class="hb-item"><span class="hb-k">평가손익</span><b class="' + pnlClass(st.pnl) + '">' + esc(holdPnlText(h, st)) + '</b>' +
+      (st.pnlCross != null ? ' <span class="hb-sub">' + esc('≈ ' + signed(st.pnlCross) + ' ' + st.pnlCrossCur) + '</span>' : '') + '</span>');
+    bar.innerHTML = out.join('');
+    bar.style.display = 'flex';
   }
 
   // ------------------------------------------------------------ search
@@ -220,7 +485,9 @@
       return x.ko.toLowerCase().indexOf(q) >= 0 || x.en.toLowerCase().indexOf(q) >= 0 || x.id.toLowerCase().indexOf(q) >= 0;
     }).slice(0, 30);
     box.innerHTML = currentHits.map(function (x, i) {
-      return '<div data-id="' + esc(x.id) + '" data-i="' + i + '">' + esc(x.ko) + ' · ' + esc(x.en) +
+      var hb = holdOfSid(x.sid);
+      return '<div data-id="' + esc(x.id) + '" data-i="' + i + '">' + esc(x.ko) +
+        (hb ? '<span class="holdBadge">💼 보유</span>' : '') + ' · ' + esc(x.en) +
         (x.fee != null ? ' · 골드 ' + x.fee.toLocaleString() : '') + '</div>';
     }).join('');
     box.style.display = currentHits.length ? 'block' : 'none';
@@ -235,6 +502,7 @@
   function markPicked() {
     document.querySelectorAll('#rankTable tbody tr').forEach(function (tr) { tr.classList.toggle('picked', tr.dataset.id === picked[0]); });
     document.querySelectorAll('#cardList .card').forEach(function (c) { c.classList.toggle('picked', c.dataset.id === picked[0]); });
+    document.querySelectorAll('#holdingsWrap .holdCard').forEach(function (c) { c.classList.toggle('picked', c.dataset.id === picked[0]); });
   }
   function pick(id, add) {
     if (add) { if (picked.indexOf(id) < 0 && picked.length < 3) picked.push(id); }
@@ -256,6 +524,7 @@
       rateSeries = clipRange(rows);
       draw();
       summarize();
+      renderHoldBar();
     });
   }
 
@@ -311,6 +580,13 @@
     if ($('ovRate').checked) out.push(L(line('#b48cff', true) + '1D→CH 환율'));
     if ($('ovExt').checked) out.push(L(line('#c66', true) + line('#6c6', true) + '저가 / 고가 (이상치 주의)'));
     if ($('ovMa').checked) out.push(L(line('#fff') + '24시간 이동평균 (DIV)'));
+    var heldMain = picked[0] ? holdOfItem(picked[0]) : null;
+    if (heldMain && heldMain.buyUnit != null) {
+      out.push(L(line('#ffd479', true) + '보유 매수 ' + fmtP(heldMain.buyUnit) + (curSym(heldMain.buyCurrency) === 'CH' ? 'CH' : 'D')));
+    }
+    if (heldMain && heldMain.targetUnit != null) {
+      out.push(L(line('#5eead4', true) + '보유 목표 ' + fmtP(heldMain.targetUnit) + (curSym(heldMain.targetCurrency) === 'CH' ? 'CH' : 'D')));
+    }
     lg.innerHTML = out.join('');
   }
 
@@ -335,12 +611,57 @@
     return { ctx: ctx, W: cssW, H: cssH, mobile: mob };
   }
 
+  // ------------------------------------------------------------ holdings chart guides
+  function guideFor(kind, value, cur, dLo, dHi, cLo, cHi, hasCh, YD, YC) {
+    var axis = String(cur == null ? '' : cur).toUpperCase() === 'CH' ? 'CH' : 'DIV';
+    var g = { kind: kind, value: value, cur: axis, axis: axis, inRange: false, edge: null, y: null };
+    var lo = axis === 'CH' ? cLo : dLo, hi = axis === 'CH' ? cHi : dHi;
+    if (axis === 'CH' && !hasCh) { g.edge = 'top'; return g; }
+    if (value == null || !isFinite(value) || !isFinite(lo) || !isFinite(hi) || hi <= lo) { g.edge = 'top'; return g; }
+    if (value >= lo && value <= hi) { g.inRange = true; g.y = axis === 'CH' ? YC(value) : YD(value); }
+    else g.edge = value > hi ? 'top' : 'bottom';
+    return g;
+  }
+  function guideTag(g) {
+    return (g.kind === 'buy' ? '매수 ' : '목표 ') + fmtP(g.value) + (g.cur === 'CH' ? 'CH' : 'D');
+  }
+  function drawGuides(ctx, guides, L, PW, T, PH, fs) {
+    for (var i = 0; i < guides.length; i++) {
+      var g = guides[i];
+      if (g.value == null || !isFinite(g.value)) continue;
+      var col = g.kind === 'buy' ? '#ffd479' : '#5eead4';
+      var tag = guideTag(g);
+      ctx.font = fs + 'px sans-serif';
+      ctx.textAlign = 'left';
+      if (g.inRange && g.y != null) {
+        ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+        ctx.beginPath(); ctx.moveTo(L, g.y); ctx.lineTo(L + PW, g.y); ctx.stroke();
+        ctx.setLineDash([]);
+        var tw = (ctx.measureText ? ctx.measureText(tag).width : tag.length * fs * 0.62) + 10;
+        var py = g.y - 17; if (py < T + 2) py = g.y + 3; if (py > T + PH - 15) py = T + PH - 15;
+        ctx.fillStyle = 'rgba(20,22,26,0.88)'; ctx.fillRect(L + 4, py, tw, 14);
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(L + 4, py, tw, 14);
+        ctx.fillStyle = col; ctx.fillText(tag, L + 9, py + 11);
+      } else {
+        var et = (g.edge === 'top' ? '↑ ' : '↓ ') + tag;
+        var ew = (ctx.measureText ? ctx.measureText(et).width : et.length * fs * 0.62) + 12;
+        var ex = L + PW - ew - 4, ey = g.edge === 'top' ? T + 2 : T + PH - 16;
+        ctx.fillStyle = 'rgba(20,22,26,0.92)'; ctx.fillRect(ex, ey, ew, 15);
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.strokeRect(ex, ey, ew, 15);
+        ctx.fillStyle = col; ctx.fillText(et, ex + 6, ey + 11);
+      }
+    }
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 1;
+  }
+
   function draw() {
     renderLegend();
     var c = $('chart');
     if (!c) return;
     var S = sizeCanvas(), ctx = S.ctx, W = S.W, H = S.H, mob = S.mobile;
     geom = null;
+    chartGuides = [];
     ctx.clearRect(0, 0, W, H);
     ctx.textAlign = 'left';
     if (!picked.length || !series[picked[0]] || !series[picked[0]].length) {
@@ -444,7 +765,19 @@
       ctx.fillStyle = '#b48cff';
       ctx.fillText('1D→CH ' + fmt(rv[rv.length - 1], 1), L + 8, T + 28);
     }
-    geom = { main: main, X: X, t0: t0, t1: t1, L: L, PW: PW, T: T, PH: PH, H: H };
+    // holdings guide lines: buy (gold) / target (teal) on the matching currency axis.
+    // Far-outside values never stretch the scale: they become an edge pill instead.
+    var heldMain = holdOfItem(picked[0]);
+    if (heldMain) {
+      if (heldMain.buyUnit != null) {
+        chartGuides.push(guideFor('buy', +heldMain.buyUnit, heldMain.buyCurrency, dLo, dHi, cLo, cHi, chV.length > 0, YD, YC));
+      }
+      if (heldMain.targetUnit != null) {
+        chartGuides.push(guideFor('target', +heldMain.targetUnit, heldMain.targetCurrency, dLo, dHi, cLo, cHi, chV.length > 0, YD, YC));
+      }
+    }
+    drawGuides(ctx, chartGuides, L, PW, T, PH, fs, mob);
+    geom = { main: main, X: X, t0: t0, t1: t1, L: L, PW: PW, T: T, PH: PH, H: H, guides: chartGuides };
   }
 
   function placeTip(tip, cx, cy, rect) {
@@ -548,9 +881,11 @@
       var pbOther = ob === 'CH' ? it.pb72Ch : it.pb72Div;
       var pbTitle = bb + ' 기준 ' + pct(pb72, 2) + ' · ' + ob + ' 기준 ' + pct(pbOther, 2);
       var selCls = picked[0] === it.id ? ' class="picked"' : '';
+      var held = holdOfSid(it.sid);
+      var hb = held ? '<span class="holdBadge" title="' + esc((held.owner || '') + ' 보유 ' + (held.qty != null ? held.qty + '개' : '') + ' · ' + (held.buyNote || '')) + '">💼 보유</span>' : '';
       rowsHtml.push('<tr' + selCls + ' data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
         '<td class="rk-no">' + (i + 1) + '</td>' +
-        '<td><div class="ko">' + esc(it.ko) + '</div><div class="en">' + esc(it.en) + '</div></td>' +
+        '<td><div class="ko">' + esc(it.ko) + hb + '</div><div class="en">' + esc(it.en) + '</div></td>' +
         '<td class="num">' + fmtP(it.lastDiv) + '</td>' +
         '<td class="num">' + fmtP(it.lastCh) + '</td>' +
         '<td class="num ' + dcls + '">' + pct(it.divChg) + '</td>' +
@@ -562,7 +897,7 @@
         '<td class="num">' + (it.fee != null ? it.fee.toLocaleString('ko-KR') : '—') + '</td>' +
         '<td class="num rk-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '</td></tr>');
       cardsHtml.push('<div class="card' + (picked[0] === it.id ? ' picked' : '') + '" role="button" tabindex="0" data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
-        '<div class="c-top"><span class="c-rank">' + (i + 1) + '</span><span class="c-ko">' + esc(it.ko) + '</span>' +
+        '<div class="c-top"><span class="c-rank">' + (i + 1) + '</span><span class="c-ko">' + esc(it.ko) + hb + '</span>' +
         '<span class="c-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '점</span></div>' +
         '<div class="c-mid"><span><span class="lbl">DIV</span>' + fmtP(it.lastDiv) + '</span>' +
         '<span><span class="lbl">CH</span>' + fmtP(it.lastCh) + '</span>' +
@@ -625,10 +960,30 @@
   function refreshAll() {
     seriesCache = {}; rankCache = {};
     return loadMeta().then(function () {
+      return loadHoldings();
+    }).then(function () {
       if (picked.length) return loadSeries();
       return null;
     }).then(function () {
+      renderHoldBar();
+      if (isHoldTab()) return renderHoldings();
       return loadRanking();
+    });
+  }
+
+  function manualRefresh() {
+    var btn = $('syncRefresh'), msg = $('syncRefreshMsg');
+    if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+    if (msg) { msg.className = 'miniRefreshMsg'; msg.textContent = '새 데이터 확인 중…'; }
+    return refreshAll().then(function () {
+      if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+      if (msg) {
+        msg.className = 'miniRefreshMsg ok';
+        msg.textContent = '✓ ' + kstHM(META && META.latestTs) + ' 기준 최신';
+      }
+    }).catch(function (e) {
+      if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+      if (msg) { msg.className = 'miniRefreshMsg err'; msg.textContent = '새로고침 실패: ' + e; }
     });
   }
 
@@ -672,6 +1027,8 @@
     };
     ['ovRate', 'ovExt', 'ovMa'].forEach(function (id) { var el = $(id); if (el) el.onchange = draw; });
     var fav = $('fav'); if (fav) fav.onclick = toggleFav;
+    var srb = $('syncRefresh');
+    if (srb) srb.onclick = function () { return manualRefresh(); };
     var rb = $('refreshBtn');
     if (rb) rb.onclick = function () {
       var msg = $('refreshMsg'); if (msg) msg.textContent = '새로고침 중…';
@@ -798,6 +1155,8 @@
   function init() {
     bind();
     return loadMeta().then(function () {
+      return loadHoldings();
+    }).then(function () {
       return loadRanking();
     }).then(function () {
       registerSW();
@@ -813,7 +1172,12 @@
     init: init, setCat: setCat, pick: pick, loadRanking: loadRanking, loadSeries: loadSeries,
     applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
     chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
-    state: function () { return { rk: rk, catSel: catSel, picked: picked, range: range, rankData: rankData }; },
+    loadHoldings: loadHoldings, renderHoldings: renderHoldings, manualRefresh: manualRefresh,
+    holdStats: holdStats, lastPrice: lastPrice, holdOfItem: holdOfItem, guideFor: guideFor,
+    holdMetrics: function (h) { return holdStats(h, lastPrice(seriesCache[h.sid] || []), META ? META.rateCh : null); },
+    holdings: function () { return HOLD; }, holdup: function () { return { err: HOLD_ERR, bySid: holdBySid, byMarket: holdByMarket }; },
+    guides: function () { return chartGuides; },
+    state: function () { return { rk: rk, catSel: catSel, picked: picked, range: range, rankData: rankData, guides: chartGuides, geom: geom }; },
     _internals: function () { return { META: META, ITEMS: ITEMS, CATS: CATS, BYSID: BYSID }; }
   };
 

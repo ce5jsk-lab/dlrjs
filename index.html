@@ -19,7 +19,11 @@
 
 <header class="top">
  <h1>PoE2 화폐 교환소 시간별 시세 <span class="sub">Conquerors of Wraeclast</span></h1>
- <div id="syncMeta" class="meta">불러오는 중…</div>
+ <div class="syncRow">
+  <div id="syncMeta" class="meta">불러오는 중…</div>
+  <button id="syncRefresh" class="miniRefresh" type="button" title="지금 다시 불러오기 (브라우저 캐시 건너뛰기)" aria-label="데이터 새로고침">↻</button>
+  <span id="syncRefreshMsg" class="miniRefreshMsg" aria-live="polite"></span>
+ </div>
 </header>
 
 <main>
@@ -58,6 +62,7 @@
 
  <div id="summary"></div>
  <div id="legend"></div>
+ <div id="holdBar" class="holdBar" style="display:none"></div>
  <div id="chartWrap">
   <canvas id="chart" width="1180" height="560" aria-label="가격 차트"></canvas>
  </div>
@@ -68,7 +73,8 @@
 </section>
 
 <section id="rankWrap" class="panel">
- <h3>📈 우상향 랭킹 <span class="sub">(기간 안에 꾸준히 오르는 품목 · 보관 최근 14일)</span></h3>
+ <h3 id="rankTitle">📈 우상향 랭킹 <span class="sub">(기간 안에 꾸준히 오르는 품목 · 보관 최근 14일)</span></h3>
+ <div id="rankBody">
  <div class="row">
   <span class="rlab">기간</span>
   <div class="btnGroup" role="group" aria-label="랭킹 기간">
@@ -120,7 +126,10 @@
 
  <div id="cardList" class="mobileOnly" aria-label="랭킹 카드"></div>
 
+ <div id="holdingsWrap" class="holdingsWrap off" aria-label="보유 종목"></div>
+
  <div id="rankNote">점수 = min(DIV 등락률, 500%) × R²(로그가 선형회귀 결정계수: 우상향이 얼마나 곧은지) × 보유계수(1 − |MDD|/100, 최소 0.2). 기울기가 0 이하이거나 DIV 등락률이 0 이하면 0점. 시작·끝 가격은 각 3개 관측의 중위값으로 이상치를 완화하고, 기간 내 최소 관측 수(24시간 12·3일 30·7일 60·보관 전체 96개)를 못 채운 품목은 뺍니다. 72h 눌림 = 최근 72시간 <span id="pbNote">DIV</span> 고점 대비 현재가 (0%면 고점, -7~-35%가 눌림목 구간, 머리글 클릭 시 깊게 눌린 순, 셀 아래 작은 글씨는 다른 통화 기준 값).<br>※ 데이터는 왜 오르는지(패치·유행·너프)는 모르니, 상위 후보만 차트·호가창으로 직접 확인하세요. 전체 랭킹에서는 기준 화폐(DIV/CH) 제외. 카테고리 탭은 조건 없이 해당 카테고리 품목을 전량 표시합니다(관측 부족·CH 전용은 —, 정렬 시 하단). 행 클릭 = 보던 차트 기간 그대로 두고 종목만 변경 · Alt+클릭 = 비교 추가.<br>※ 이 사이트는 최근 14일(336시간) 구간을 굴러가며 보관합니다. '보관 전체'는 그 14일 구간을 뜻합니다.</div>
+ </div><!-- /rankBody -->
 </section>
 </main>
 

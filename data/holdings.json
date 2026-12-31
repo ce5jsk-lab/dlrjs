@@ -1,0 +1,57 @@
+{
+  "updatedAt": "2027-01-01T08:22:00+09:00",
+  "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
+  "items": [
+    {
+      "id": "jerry-3r-vorana",
+      "owner": "제리",
+      "round": "3R",
+      "sid": "SupportGemVoranasSiege",
+      "marketId": "Metadata/Items/Gem/SupportGemVoranasSiege",
+      "name": "보라나의 공성",
+      "qty": 1,
+      "buyCurrency": "DIV",
+      "buyUnit": 32,
+      "buyNote": "1개 ← 32D (12-31 14:44 등록)",
+      "targetCurrency": "DIV",
+      "targetUnit": 36,
+      "targetNote": "36D 매도 대기 (+4D 목표)",
+      "status": "holding",
+      "openedAt": "2026-12-31T14:44:00+09:00"
+    },
+    {
+      "id": "tom-3r-rakiata",
+      "owner": "톰",
+      "round": "3R",
+      "sid": "SupportGemRakiatasFlow",
+      "marketId": "Metadata/Items/Gem/SupportGemRakiatasFlow",
+      "name": "라키아타의 흐름",
+      "qty": 1,
+      "buyCurrency": "DIV",
+      "buyUnit": null,
+      "buyNote": "실체결 매수가 미확인 (14:40 호가 1:28~29)",
+      "targetCurrency": "DIV",
+      "targetUnit": 35,
+      "targetNote": "35D 매도 대기 (기존 빌드용 33D 1개와 별개)",
+      "status": "holding",
+      "openedAt": "2026-12-31T14:44:00+09:00"
+    },
+    {
+      "id": "user-baal-blacksmith",
+      "owner": "승권",
+      "round": "배틀",
+      "sid": "CurrencyIncursionMartialWeaponQuality",
+      "marketId": "Metadata/Items/Currency/CurrencyIncursionMartialWeaponQuality",
+      "name": "바알 대장장이의 주입기",
+      "qty": 15,
+      "buyCurrency": "CH",
+      "buyUnit": 17.0667,
+      "buyNote": "15개 ← 256카 (1:17.07, 12-31 13:59)",
+      "targetCurrency": "DIV",
+      "targetUnit": null,
+      "targetNote": "목표 미정 (참고 17~18D)",
+      "status": "holding",
+      "openedAt": "2026-12-31T13:59:00+09:00"
+    }
+  ]
+}

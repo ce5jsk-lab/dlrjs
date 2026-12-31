@@ -98,6 +98,56 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
 .card .c-up{color:#7be495}
 .card .c-dn{color:#ff8a8a}
 
+/* ---------- header sync row + compact manual refresh ---------- */
+.syncRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.syncRow .meta{margin-bottom:0}
+.miniRefresh{padding:1px 8px;font-size:13px;line-height:1.5;border-radius:12px;background:#1a1d24;border:1px solid #3a3f4a;color:#9ab;cursor:pointer}
+.miniRefresh:hover{background:#24304a;color:#fff}
+.miniRefresh.busy{color:#ffd479;border-color:#6b5518}
+.miniRefreshMsg{color:#889;font-size:11px}
+.miniRefreshMsg.ok{color:#7be495}
+.miniRefreshMsg.err{color:#ff8a8a}
+
+/* ---------- holdings (보유 종목) ---------- */
+.holdingsWrap{margin-top:6px}
+.holdingsWrap.off{display:none}
+#rankBody.off{display:none}
+#catTabs button.holdTab{border-color:#5c6f96;color:#e6e6e6}
+#catTabs button.holdTab.on{border-color:#5c8ae0}
+.holdGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.holdCard{background:#1a1d24;border:1px solid #2b303b;border-radius:10px;padding:10px 12px;cursor:pointer;text-align:left;color:#e6e6e6}
+.holdCard:hover{background:#1e2430}
+.holdCard:active{background:#24304a}
+.holdCard.picked{border-color:#5c8ae0;background:#1b2a44}
+.holdCard .h-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.owner{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;border:1px solid;white-space:nowrap}
+.owner.o-user{color:#8fc1ff;background:#16263f;border-color:#2f4d7a}
+.owner.o-jerry{color:#ff9bc0;background:#3a1f2c;border-color:#6b3349}
+.owner.o-tom{color:#8ce8a3;background:#16301f;border-color:#2c5a3a}
+.owner.o-other{color:#cbd5e1;background:#242a35;border-color:#3a3f4a}
+.h-round{font-size:11px;color:#9ab;background:#222836;border:1px solid #3a3f4a;border-radius:4px;padding:0 5px}
+.h-name{font-weight:700;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-qty{color:#9ab;font-size:12px}
+.h-rows{margin-top:6px;display:grid;gap:4px}
+.h-row{display:flex;gap:8px;align-items:baseline;font-size:12.5px;font-variant-numeric:tabular-nums}
+.h-row .k{color:#889;flex:0 0 54px}
+.h-row .v{color:#e6e6e6;font-weight:600}
+.h-row .note{color:#889;font-size:11px;flex:1 1 auto;min-width:0}
+.h-target{display:block;width:100%}
+.h-bar{position:relative;height:6px;background:#23262d;border-radius:3px;margin-top:4px;overflow:hidden}
+.h-bar i{display:block;height:100%;background:linear-gradient(90deg,#2d6a5a,#5eead4);border-radius:3px}
+.h-prog{display:flex;justify-content:space-between;font-size:10px;color:#889;margin-top:2px}
+.holdNote{color:#889;font-size:11px;margin:8px 0 0}
+.holdDisclaimer{margin-top:2px}
+.holdBadge{display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;color:#ffd479;background:#3a2f12;border:1px solid #6b5518;vertical-align:1px;white-space:nowrap}
+
+/* ---------- chart holdings info bar ---------- */
+.holdBar{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;background:#1a1d24;border:1px solid #2b303b;border-left:3px solid #5c8ae0;border-radius:6px;padding:6px 10px;margin:4px 0 6px;font-size:12px;color:#cbd5e1;font-variant-numeric:tabular-nums}
+.holdBar b{color:#fff;font-weight:700}
+.holdBar .hb-k{color:#889;margin-right:3px}
+.holdBar .hb-sub{color:#889;font-size:11px}
+.holdBar .hb-sep{width:1px;height:14px;background:#333}
+
 /* ================= mobile (<= 768px) ================= */
 @media (max-width:768px){
  body{padding:10px 10px calc(64px + env(safe-area-inset-bottom))}
@@ -141,6 +191,13 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
  #readout.show{display:block}
  #tip{display:none !important}
  #chartWrap{margin-top:2px}
+ .miniRefresh{min-height:32px;padding:2px 10px;font-size:16px}
+ .holdGrid{grid-template-columns:1fr;gap:8px}
+ .holdCard{padding:10px}
+ .h-name{font-size:14px}
+ .holdBar{font-size:11.5px;gap:3px 10px;padding:5px 8px}
+ .holdBar .hb-sub{font-size:10px}
+ .holdBadge{font-size:9px;margin-left:5px}
 }
 @media (min-width:769px){
  #readout{display:none !important}
