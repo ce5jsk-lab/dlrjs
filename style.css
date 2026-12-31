@@ -130,8 +130,8 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
 .h-qty{color:#9ab;font-size:12px}
 .h-rows{margin-top:6px;display:grid;gap:4px}
 .h-row{display:flex;gap:8px;align-items:baseline;font-size:12.5px;font-variant-numeric:tabular-nums}
-.h-row .k{color:#889;flex:0 0 54px}
-.h-row .v{color:#e6e6e6;font-weight:600}
+.h-row .k{color:#889;flex:0 0 54px;white-space:nowrap}
+.h-row .v{color:#e6e6e6;font-weight:600;white-space:nowrap}
 .h-row .note{color:#889;font-size:11px;flex:1 1 auto;min-width:0}
 .h-target{display:block;width:100%}
 .h-bar{position:relative;height:6px;background:#23262d;border-radius:3px;margin-top:4px;overflow:hidden}
