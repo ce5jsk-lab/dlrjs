@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-01T09:41:00+09:00",
+  "updatedAt": "2027-01-01T20:28:00+09:00",
   "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
   "items": [
     {
@@ -43,13 +43,13 @@
       "sid": "CurrencyIncursionMartialWeaponQuality",
       "marketId": "Metadata/Items/Currency/CurrencyIncursionMartialWeaponQuality",
       "name": "바알 대장장이의 주입기",
-      "qty": 15,
+      "qty": 4,
       "buyCurrency": "CH",
       "buyUnit": 17.0667,
-      "buyNote": "15개 ← 256카 (1:17.07, 12-31 13:59)",
+      "buyNote": "원래 15개 ← 256카 (1:17.07, 12-31 13:59) · 11개 → 14D 부분 익절(27-01-01 20:27, +86카/+45.8%)",
       "targetCurrency": "DIV",
       "targetUnit": null,
-      "targetNote": "목표 미정 (참고 17~18D)",
+      "targetNote": "잔량 4개 보유 (이미 원가 회수 완료, 목표 미정)",
       "status": "holding",
       "openedAt": "2026-12-31T13:59:00+09:00"
     }
