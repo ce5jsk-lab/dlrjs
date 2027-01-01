@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-01T08:22:00+09:00",
+  "updatedAt": "2027-01-01T09:41:00+09:00",
   "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
   "items": [
     {
@@ -28,11 +28,11 @@
       "name": "라키아타의 흐름",
       "qty": 1,
       "buyCurrency": "DIV",
-      "buyUnit": null,
-      "buyNote": "실체결 매수가 미확인 (14:40 호가 1:28~29)",
+      "buyUnit": 28,
+      "buyNote": "1개 ← 28D (12-31 14:44 등록)",
       "targetCurrency": "DIV",
       "targetUnit": 35,
-      "targetNote": "35D 매도 대기 (기존 빌드용 33D 1개와 별개)",
+      "targetNote": "35D 매도 대기 (+7D 목표, 기존 빌드용 33D 1개와 별개)",
       "status": "holding",
       "openedAt": "2026-12-31T14:44:00+09:00"
     },
