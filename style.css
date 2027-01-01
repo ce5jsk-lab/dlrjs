@@ -49,7 +49,9 @@ input[type=checkbox]{width:auto;min-height:0;padding:0;margin:0 4px 0 0;vertical
 #rankTable th[data-sort]:hover{color:#fff}
 #rankTable th.active{color:#fff;background:#24304a}
 #rankTable th.active::after{content:' ▼';font-size:10px}
-#rankTable th[data-sort="pb72"].active::after{content:' ▲';font-size:10px}
+#rankTable th.active[data-dir="asc"]::after{content:' ▲';font-size:10px}
+#sortDir{white-space:nowrap}
+#sortDir[hidden]{display:none}
 #rankTable td.pb-sweet{color:#5eead4;font-weight:700;background:#173b3a}
 #rankTable td.pb-none{color:#889}
 #rankTable td .pb-alt{color:#889;font-size:11px;font-weight:400}

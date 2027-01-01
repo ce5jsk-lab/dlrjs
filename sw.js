@@ -1,7 +1,7 @@
-/* dlrjs service worker — v4 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v4: 🗺️ 경로석 tab (waystone.js generator + value checker) — old v3 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v4';
-const DATA_CACHE = 'dlrjs-data-v4';
+/* dlrjs service worker — v5 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v5: 현재 DIV·현재 CH·현재 EX·수수료 정렬 토글 + 현재 EX 컬럼 — old v4 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v5';
+const DATA_CACHE = 'dlrjs-data-v5';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

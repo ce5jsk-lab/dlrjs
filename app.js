@@ -14,7 +14,7 @@
   var currentHits = [], activeIdx = -1;
   var rankData = null, geom = null;
   var range = { from: 0, to: 9999999999 };
-  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'score', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0 };
+  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'score', dir: 'desc', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0 };
   var readoutTimer = null;
 
   // ------------------------------------------------------------ holdings state
@@ -58,6 +58,28 @@
   function pct(v, d) {
     if (d === undefined) d = 1;
     return v == null ? '—' : (v > 0 ? '+' : '') + (+v).toFixed(d) + '%';
+  }
+  /* 현재 EX 표시: 100 EX 이상은 정수, 1 이상은 소수 2자리, 그 아래는 유효숫자 유지. */
+  function fmtEx(v) {
+    if (v == null || !isFinite(v)) return '—';
+    var a = Math.abs(v);
+    if (a >= 100) return numFmt(v, 0);
+    if (a >= 1) return numFmt(v, 2);
+    if (a >= 0.01) return numFmt(v, 4);
+    return (+v).toPrecision(3);
+  }
+  /* 현재 DIV·현재 CH·현재 EX·수수료: 오름차순/내림차순 토글 대상 (ranking.js의 TOGGLE_SORTS와 동일). */
+  function isToggleSort(k) {
+    var ts = (typeof RankCore !== 'undefined' && RankCore.TOGGLE_SORTS) || ['lastEx', 'lastDiv', 'lastCh', 'fee'];
+    return ts.indexOf(k) >= 0;
+  }
+  function syncSortDirBtn() {
+    var sd = $('sortDir');
+    if (!sd) return;
+    var tg = isToggleSort(rk.sort);
+    sd.hidden = !tg;
+    sd.textContent = (rk.dir === 'asc') ? '↑ 낮은 순' : '↓ 높은 순';
+    sd.title = '정렬 방향 바꾸기 (현재 ' + (rk.dir === 'asc' ? '오름차순 ▲' : '내림차순 ▼') + ')';
   }
   function kst(ts) {
     var d = new Date(ts * 1000 + 9 * 3600 * 1000);
@@ -309,6 +331,7 @@
       x.classList.toggle('on', x.dataset.pbbase === rk.pbBase);
     });
     var ss = $('sortSel'); if (ss) ss.value = rk.sort;
+    syncSortDirBtn();
   }
   function isHoldTab() { return catSel === HOLD_TAB; }
   function setHoldView(on) {
@@ -842,12 +865,15 @@
   // ------------------------------------------------------------ ranking
   function renderRanking(d) {
     document.querySelectorAll('#rankTable th[data-sort]').forEach(function (th) {
-      th.classList.toggle('active', th.dataset.sort === d.sort);
+      var on = th.dataset.sort === d.sort;
+      th.classList.toggle('active', on);
+      if (on) th.dataset.dir = (d.dir === 'asc') ? 'asc' : 'desc'; else delete th.dataset.dir;
     });
     document.querySelectorAll('[data-pbbase]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.pbbase === rk.pbBase);
     });
     var ss = $('sortSel'); if (ss) ss.value = rk.sort;
+    syncSortDirBtn();
     var bb = (d.pbBase || 'DIV').toUpperCase();
     $('pbTh').textContent = '72h 눌림 (' + bb + ')';
     $('pbTh').title = '최근 72시간 ' + bb + ' 고점 대비 현재가 위치 (클릭 시 깊게 눌린 순)';
@@ -866,7 +892,7 @@
     var tb = $('rankTable').querySelector('tbody');
     var cl = $('cardList');
     if (!d.items || !d.items.length) {
-      tb.innerHTML = '<tr><td colspan="12" class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="13" class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</td></tr>';
       if (cl) cl.innerHTML = '<div class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</div>';
       return;
     }
@@ -888,6 +914,7 @@
         '<td><div class="ko">' + esc(it.ko) + hb + '</div><div class="en">' + esc(it.en) + '</div></td>' +
         '<td class="num">' + fmtP(it.lastDiv) + '</td>' +
         '<td class="num">' + fmtP(it.lastCh) + '</td>' +
+        '<td class="num">' + fmtEx(it.lastEx) + '</td>' +
         '<td class="num ' + dcls + '">' + pct(it.divChg) + '</td>' +
         '<td class="num ' + ccls + '">' + pct(it.chChg) + '</td>' +
         '<td class="num">' + (it.r2 == null ? '—' : (+it.r2).toFixed(2)) + '</td>' +
@@ -901,6 +928,7 @@
         '<span class="c-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '점</span></div>' +
         '<div class="c-mid"><span><span class="lbl">DIV</span>' + fmtP(it.lastDiv) + '</span>' +
         '<span><span class="lbl">CH</span>' + fmtP(it.lastCh) + '</span>' +
+        '<span><span class="lbl">EX</span>' + fmtEx(it.lastEx) + '</span>' +
         '<span class="' + dcls + '"><span class="lbl">DIV</span>' + pct(it.divChg) + '</span>' +
         '<span class="' + ccls + '"><span class="lbl">CH</span>' + pct(it.chChg) + '</span></div>' +
         '<div class="c-bot"><span class="' + (sweet ? 'pb-sweet' : '') + '">72h 눌림 ' + bb + ' ' + pct(pb72) + '</span>' +
@@ -917,7 +945,7 @@
     return getRankFile(rk.days).then(function (file) {
       rankData = RankCore.applyRanking(file, {
         days: rk.days, minVolD: rk.minVol, bothUp: rk.bothUp, pullback: rk.pullback,
-        pbBase: rk.pbBase, sort: rk.sort, limit: rk.limit, cat: rk.cat, showAll: rk.showAll
+        pbBase: rk.pbBase, sort: rk.sort, dir: rk.dir, limit: rk.limit, cat: rk.cat, showAll: rk.showAll
       }, { bySid: BYSID });
       renderRanking(rankData);
       return rankData;
@@ -1671,10 +1699,17 @@
     });
     var rr = $('rkRefresh'); if (rr) rr.onclick = function () { return refreshAll(); };
     document.querySelectorAll('#rankTable th[data-sort]').forEach(function (th) {
-      th.onclick = function () { rk.sort = th.dataset.sort; return loadRanking(); };
+      th.onclick = function () {
+        var k = th.dataset.sort;
+        if (k === rk.sort && isToggleSort(k)) rk.dir = (rk.dir === 'asc' ? 'desc' : 'asc');
+        else if (k !== rk.sort) { rk.sort = k; rk.dir = 'desc'; }
+        return loadRanking();
+      };
     });
     var ss = $('sortSel');
-    if (ss) ss.onchange = function () { rk.sort = ss.value; return loadRanking(); };
+    if (ss) ss.onchange = function () { rk.sort = ss.value; rk.dir = 'desc'; return loadRanking(); };
+    var sd = $('sortDir');
+    if (sd) sd.onclick = function () { rk.dir = (rk.dir === 'asc' ? 'desc' : 'asc'); syncSortDirBtn(); return loadRanking(); };
 
     var tb = $('rankTable') && $('rankTable').querySelector('tbody');
     if (tb) tb.onclick = function (ev) {

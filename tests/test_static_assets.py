@@ -2,7 +2,8 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v4로 올라갔는지(이전 v3·v2 삭제)
+- sw.js 캐시 버전이 v5로 올라갔는지(이전 v4·v3·v2 삭제)
+- 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
 실행: python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -68,16 +69,53 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v4(self):
+    def test_sw_cache_version_bumped_to_v5(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v4", sw)
-        self.assertIn("dlrjs-data-v4", sw)
+        self.assertIn("dlrjs-shell-v5", sw)
+        self.assertIn("dlrjs-data-v5", sw)
+        self.assertNotIn("dlrjs-shell-v4", sw)
+        self.assertNotIn("dlrjs-data-v4", sw)
         self.assertNotIn("dlrjs-shell-v3", sw)
         self.assertNotIn("dlrjs-data-v3", sw)
         self.assertNotIn("dlrjs-shell-v2", sw)
         self.assertNotIn("dlrjs-data-v2", sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
         self.assertIn("'./waystone.js'", sw)
+
+    def test_rank_table_sortable_columns_incl_ex_and_fee(self):
+        """현재 DIV·현재 CH·현재 EX·수수료(골드) 헤더가 정렬 가능(data-sort)하고, EX 컬럼이 추가됐는지."""
+        html = read("index.html")
+        for key in ["lastDiv", "lastCh", "lastEx", "fee"]:
+            self.assertRegex(html, r'<th[^>]*class="num"[^>]*data-sort="%s"' % key,
+                             "%s 헤더에 data-sort가 있어야 한다" % key)
+        # 헤더 순서: 현재 DIV → 현재 CH → 현재 EX
+        i_div = html.index('data-sort="lastDiv"')
+        i_ch = html.index('data-sort="lastCh"')
+        i_ex = html.index('data-sort="lastEx"')
+        self.assertLess(i_div, i_ch)
+        self.assertLess(i_ch, i_ex)
+        self.assertIn("현재 EX", html)
+        # 기존 정렬 헤더 유지
+        for key in ["div_chg", "ch_chg", "r2", "mdd", "pb72", "vol", "score"]:
+            self.assertIn('data-sort="%s"' % key, html)
+        # 모바일 정렬 드롭다운에도 새 기준 + 방향 토글 버튼
+        for key in ["lastEx", "lastDiv", "lastCh", "fee"]:
+            self.assertIn('<option value="%s">' % key, html)
+        self.assertIn('id="sortDir"', html)
+        # 화살표(▲/▼) 방향 표시: 활성 헤더의 data-dir로 전환
+        css = read("style.css")
+        self.assertIn('#rankTable th.active::after', css)
+        self.assertIn('#rankTable th.active[data-dir="asc"]::after', css)
+        # ranking.js: 양방향 정렬 대상과 EX 환산 기준
+        js = read("ranking.js")
+        for needle in ["TOGGLE_SORTS", "'lastEx'", "'lastDiv'", "'lastCh'", "'fee'",
+                       "CurrencyAddModToRare", "exPrice"]:
+            self.assertIn(needle, js, "ranking.js 에 %s 가 있어야 한다" % needle)
+        # app.js: 방향 상태를 applyRanking에 넘기고, EX 셀을 렌더링
+        app = read("app.js")
+        for needle in ["dir: rk.dir", "fmtEx", "it.lastEx", "syncSortDirBtn", "dataset.dir"]:
+            self.assertIn(needle, app, "app.js 에 %s 가 있어야 한다" % needle)
+        self.assertNotIn('colspan="12"', app)
 
     def test_waystone_tab_assets(self):
         html = read("index.html")

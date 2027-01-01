@@ -6,7 +6,24 @@
 (function (root) {
   'use strict';
 
-  var RANK_SORTS = ['score', 'div_chg', 'ch_chg', 'r2', 'mdd', 'pb72', 'vol'];
+  var RANK_SORTS = ['score', 'div_chg', 'ch_chg', 'r2', 'mdd', 'pb72', 'vol',
+                    'lastEx', 'lastDiv', 'lastCh', 'fee'];
+  /* 오름차순(▲)/내림차순(▼) 토글을 지원하는 컬럼. 나머지는 기존처럼 고정 방향(점수 등 내림, pb72만 오름). */
+  var TOGGLE_SORTS = ['lastEx', 'lastDiv', 'lastCh', 'fee'];
+  /* 엑잘티드 오브(Exalted Orb) — 1 EX의 DIV/CH 시세(마지막 관측값)를 이 행에서 읽어 현재 EX를 환산한다. */
+  var EX_SID = 'CurrencyAddModToRare';
+
+  function hasNum(v) {
+    return v !== null && v !== undefined && v !== '' && typeof v !== 'boolean' && isFinite(Number(v));
+  }
+  function toNum(v) { return hasNum(v) ? Number(v) : null; }
+  /* 현재 EX = 현재 DIV ÷ 엑잘티드 오브의 DIV 시세(1D→EX). DIV 시세가 없으면 CH 시세 기준으로 환산. */
+  function exPrice(lastDiv, lastCh, exDiv, exCh) {
+    var d = toNum(lastDiv), c = toNum(lastCh);
+    if (d != null && d > 0 && exDiv != null && exDiv > 0) return d / exDiv;
+    if (c != null && c > 0 && exCh != null && exCh > 0) return c / exCh;
+    return null;
+  }
 
   function normDays(d) {
     d = Number(d);
@@ -40,13 +57,15 @@
     var pbBase = String(p.pbBase || 'div').trim().toLowerCase() === 'ch' ? 'ch' : 'div';
     var cat = normCat(p.cat);
     var sort = RANK_SORTS.indexOf(p.sort) >= 0 ? p.sort : 'score';
+    // 양방향 컬럼(lastEx·lastDiv·lastCh·fee)의 방향. 기본은 내림차순(높은 순).
+    var sortDir = String(p.dir || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
     var limit = parseInt(p.limit, 10);
     if (!isFinite(limit)) limit = 30;
     limit = limit <= 0 ? 0 : Math.min(5000, Math.max(1, limit));
 
     var out = {
       days: days, minVolD: minVolD, bothUp: !!bothUp, pullback: !!pullback,
-      pbBase: pbBase.toUpperCase(), cat: cat, sort: sort, limit: limit,
+      pbBase: pbBase.toUpperCase(), cat: cat, sort: sort, dir: 'desc', limit: limit,
       showAll: !!showAll, catTotal: 0, windowStart: null, windowEnd: null,
       totalCandidates: 0, matched: 0, minPts: 0, spanDays: 0,
       totalRows: (file && file.totalRows) || 0, items: []
@@ -64,6 +83,16 @@
     var candidates = [];
     var rows = [];
     var i, r, e, sid, itemCat;
+
+    // 현재 EX 환산 기준: 같은 랭킹 파일에 들어 있는 엑잘티드 오브 행의 마지막 DIV/CH 시세
+    var exDiv = null, exCh = null;
+    for (i = 0; i < rowsIn.length; i++) {
+      if (rowsIn[i][0] === EX_SID) {
+        exDiv = toNum(rowsIn[i][8]);
+        exCh = toNum(rowsIn[i][9]);
+        break;
+      }
+    }
 
     if (showAll) {
       for (i = 0; i < rowsIn.length; i++) {
@@ -83,7 +112,7 @@
         if (pullback && (pb72 == null || pb72 < -35.0 || pb72 > -7.0)) continue;
         rows.push({
           id: e.id, sid: sid, ko: e.ko, en: e.en, fee: e.fee == null ? null : e.fee,
-          lastDiv: r[8], lastCh: r[9],
+          lastDiv: r[8], lastCh: r[9], lastEx: exPrice(r[8], r[9], exDiv, exCh),
           divChg: r[3], chChg: r[4],
           r2: r[5], slope: r[6], mdd: r[7],
           pb72: pb72, pb72Div: pb72Div, pb72Ch: pb72Ch, pb72Base: pbBase.toUpperCase(),
@@ -113,7 +142,7 @@
         if (pullback && (pb == null || pb < -35.0 || pb > -7.0)) continue;
         rows.push({
           id: e.id, sid: sid, ko: e.ko, en: e.en, fee: e.fee == null ? null : e.fee,
-          lastDiv: r[8], lastCh: r[9],
+          lastDiv: r[8], lastCh: r[9], lastEx: exPrice(r[8], r[9], exDiv, exCh),
           divChg: r[3], chChg: (chChgRaw != null) ? r[4] : null,
           r2: r[5], slope: r[6], mdd: r[7],
           pb72: pb, pb72Div: pbD, pb72Ch: pbC, pb72Base: pbBase.toUpperCase(),
@@ -128,8 +157,8 @@
     // index for stable tie-break (same as Python's stable sort on the generation order)
     for (i = 0; i < rows.length; i++) rows[i]._i = i;
     var BIG = -1e18;
-    function big(v) { return v != null ? v : BIG; }
-    function nn(v) { return v != null ? 1 : 0; }
+    function big(v) { var n = toNum(v); return n != null ? n : BIG; }
+    function nn(v) { return toNum(v) != null ? 1 : 0; }
     function cmpHolder(a, b, keys, rev) {
       for (var k = 0; k < keys.length; k++) {
         var x = keys[k](a), y = keys[k](b);
@@ -137,8 +166,30 @@
       }
       return a._i - b._i;
     }
-    var keys, rev = true;
-    if (sort === 'div_chg') {
+    var keys, rev = true, valFn = null;
+    if (sort === 'lastDiv') valFn = function (r) { return r.lastDiv; };
+    else if (sort === 'lastCh') valFn = function (r) { return r.lastCh; };
+    else if (sort === 'lastEx') valFn = function (r) { return r.lastEx; };
+    else if (sort === 'fee') valFn = function (r) { return r.fee; };
+    if (valFn) {
+      // 현재 DIV·현재 CH·현재 EX·수수료: 방향 토글(▲ 오름차순 / ▼ 내림차순).
+      // null·undefined·NaN·값 없음은 방향과 무관하게 항상 맨 아래.
+      if (sortDir === 'asc') {
+        rev = false;
+        keys = [
+          function (r) { return nn(valFn(r)) ? 0 : 1; },
+          function (r) { var n = toNum(valFn(r)); return n != null ? n : 0; },
+          function (r) { return nn(r.score) ? 0 : 1; },
+          function (r) { var n = toNum(r.score); return n != null ? -n : 0; }
+        ];
+      } else {
+        keys = [
+          function (r) { return nn(valFn(r)); },
+          function (r) { return big(valFn(r)); },
+          function (r) { return big(r.score); }
+        ];
+      }
+    } else if (sort === 'div_chg') {
       keys = [function (r) { return nn(r.divChg); }, function (r) { return big(r.divChg); },
               function (r) { return big(r.score); }, function (r) { return big(r.r2); }];
     } else if (sort === 'ch_chg') {
@@ -152,9 +203,10 @@
               function (r) { return big(r.score); }];
     } else if (sort === 'pb72') {
       rev = false;
-      keys = [function (r) { return nn(r.pb72) ? 0 : 1; }, function (r) { return r.pb72 != null ? r.pb72 : 0.0; },
-              function (r) { return r.score != null ? 0 : 1; },
-              function (r) { return -(r.score != null ? r.score : 0.0); }];
+      keys = [function (r) { return nn(r.pb72) ? 0 : 1; },
+              function (r) { var n = toNum(r.pb72); return n != null ? n : 0.0; },
+              function (r) { return nn(r.score) ? 0 : 1; },
+              function (r) { var n = toNum(r.score); return n != null ? -n : 0.0; }];
     } else if (sort === 'vol') {
       keys = [function (r) { return nn(r.volDPerDay); }, function (r) { return big(r.volDPerDay); },
               function (r) { return big(r.score); }];
@@ -165,6 +217,9 @@
     }
     rows.sort(function (a, b) { return cmpHolder(a, b, keys, rev); });
     for (i = 0; i < rows.length; i++) delete rows[i]._i;
+
+    // 화살표 방향(▲ 오름차순 / ▼ 내림차순): pb72는 항상 오름(깊게 눌린 순), 양방향 컬럼은 선택한 방향, 나머지는 내림.
+    out.dir = (sort === 'pb72') ? 'asc' : (valFn ? (sortDir === 'asc' ? 'asc' : 'desc') : 'desc');
 
     out.items = limit > 0 ? rows.slice(0, limit) : rows;
     out.windowStart = file.windowStart;
@@ -191,6 +246,7 @@
 
   root.RankCore = {
     RANK_SORTS: RANK_SORTS,
+    TOGGLE_SORTS: TOGGLE_SORTS,
     normDays: normDays,
     applyRanking: applyRanking,
     defaultsAll: defaultsAll,
