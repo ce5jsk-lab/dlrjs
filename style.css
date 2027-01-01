@@ -107,6 +107,28 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
 .miniRefreshMsg{color:#889;font-size:11px}
 .miniRefreshMsg.ok{color:#7be495}
 .miniRefreshMsg.err{color:#ff8a8a}
+/* ---------- ⚡ immediate collect (banner + settings modal) ---------- */
+.miniCollect{font-size:14px}
+.miniCollect.busy{color:#ffd479;border-color:#6b5518}
+.collectBanner{margin:4px 0 8px;padding:6px 10px;border-radius:6px;border:1px solid #3a3f4a;background:#1a1d24;color:#cbd5e1;font-size:12px;line-height:1.45;cursor:pointer}
+.collectBanner[hidden]{display:none}
+.collectBanner.info{border-color:#3a5a8a;color:#bcd7ff}
+.collectBanner.ok{border-color:#2f6b45;color:#7be495}
+.collectBanner.warn{border-color:#6b5518;color:#ffd479}
+.collectBanner.err{border-color:#7a3232;color:#ff8a8a}
+.modalBackdrop{position:fixed;inset:0;z-index:100;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px}
+.modalBackdrop[hidden]{display:none}
+.modalCard{width:100%;max-width:440px;background:#1a1d24;border:1px solid #3a3f4a;border-radius:10px;padding:14px 16px;box-shadow:0 8px 30px #000a}
+.modalCard h2{margin:0 0 6px;font-size:16px}
+.modalNote{color:#889;font-size:11.5px;line-height:1.5;margin:0 0 10px}
+.modalField{display:block;color:#cbd5e1;font-size:12px;margin:0 0 8px}
+.modalField input{display:block;width:100%;margin-top:3px}
+.modalMsg{min-height:16px;font-size:12px;color:#889;margin:2px 0 8px}
+.modalMsg.err{color:#ff8a8a}
+.modalMsg.ok{color:#7be495}
+.modalMsg.info{color:#bcd7ff}
+.modalBtns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.modalBtns button{min-width:56px}
 
 /* ---------- holdings (보유 종목) ---------- */
 .holdingsWrap{margin-top:6px}
@@ -192,6 +214,10 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
  #tip{display:none !important}
  #chartWrap{margin-top:2px}
  .miniRefresh{min-height:32px;padding:2px 10px;font-size:16px}
+ .collectBanner{font-size:12px}
+ .modalField{display:block;min-height:0}
+ .modalField input{min-height:38px}
+ .modalBtns button{min-height:38px;flex:1 1 auto}
  .holdGrid{grid-template-columns:1fr;gap:8px}
  .holdCard{padding:10px}
  .h-name{font-size:14px}

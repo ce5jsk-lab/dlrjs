@@ -987,8 +987,296 @@
     });
   }
 
+  // ------------------------------------------------------------ immediate collect (⚡)
+  /* Apps Script 웹앱 URL과 비밀키는 공개 저장소에 절대 넣지 않는다: 이 브라우저의 localStorage에만 둔다.
+   * (기기별 1회 설정 · 코드·커밋·로그 어디에도 값이 남지 않게 URL/키를 출력하지 않는다.) */
+  var COLLECT_LS_URL = 'dlrjs.collect.url';
+  var COLLECT_LS_KEY = 'dlrjs.collect.key';
+  var COLLECT_LS_LAST = 'dlrjs.collect.last';
+  var COLLECT_LOCK_MS = 60000;       // 클라이언트 연타 방지 60초
+  var COLLECT_POLL_START_MS = 30000; // 호출 후 30초 뒤부터 확인
+  var COLLECT_POLL_EVERY_MS = 5000;
+  var COLLECT_POLL_MAX_MS = 120000;  // 최대 2분 폴링
+  var collectJob = null;             // {baseTs, startedAt, deadlineAt, timer, announced}
+  var collecting = false;
+
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+  function collectConfig() {
+    return { url: String(lsGet(COLLECT_LS_URL) || '').trim(), key: lsGet(COLLECT_LS_KEY) || '' };
+  }
+  function isCollectConfigured() {
+    var c = collectConfig();
+    return !!(c.url && c.key);
+  }
+  /* Apps Script 웹앱 URL만 허용 — 비밀키가 엉뚱한 주소로 나가는 것을 막는다. */
+  function isValidCollectUrl(u) {
+    if (!/^https:\/\//i.test(u)) return false;
+    var m = /^https:\/\/([^\/?#]+)/i.exec(u);
+    var host = m ? m[1].toLowerCase().replace(/:\d+$/, '') : '';
+    return host === 'script.google.com' || host === 'script.googleusercontent.com';
+  }
+  function saveCollectConfig(url, key) {
+    url = String(url == null ? '' : url).trim();
+    key = String(key == null ? '' : key).trim();
+    if (!isValidCollectUrl(url)) return { ok: false, error: 'Apps Script 웹앱 URL(https://script.google.com/macros/s/…/exec)을 입력하세요.' };
+    if (!key) return { ok: false, error: '비밀키를 입력하세요.' };
+    if (!lsSet(COLLECT_LS_URL, url) || !lsSet(COLLECT_LS_KEY, key)) {
+      return { ok: false, error: '이 브라우저의 localStorage에 저장하지 못했어요 (시크릿 모드·저장 공간 확인).' };
+    }
+    return { ok: true };
+  }
+  function clearCollectConfig() {
+    lsDel(COLLECT_LS_URL); lsDel(COLLECT_LS_KEY);
+  }
+  function collectCooldownLeft(now) {
+    var last = +(lsGet(COLLECT_LS_LAST) || 0);
+    if (!isFinite(last) || last <= 0) return 0;
+    var left = COLLECT_LOCK_MS - ((now == null ? Date.now() : now) - last);
+    return left > 0 ? left : 0;
+  }
+
+  function collectBanner(text, kind) {
+    var b = $('collectBanner');
+    if (!b) return;
+    if (!text) { b.hidden = true; b.textContent = ''; b.className = 'collectBanner'; return; }
+    b.hidden = false;
+    b.className = 'collectBanner' + (kind ? ' ' + kind : '');
+    b.textContent = text;
+  }
+  function collectModalMsg(text, kind) {
+    var el = $('collectModalMsg');
+    if (!el) return;
+    el.className = 'modalMsg' + (kind ? ' ' + kind : '');
+    el.textContent = text || '';
+  }
+  function openCollectModal() {
+    var m = $('collectModal');
+    if (!m) return;
+    var c = collectConfig();
+    var u = $('collectUrl'), k = $('collectKey');
+    if (u) u.value = c.url || '';
+    if (k) k.value = c.key || '';
+    collectModalMsg('');
+    m.hidden = false;
+    if (u && !u.value && u.focus) { try { u.focus(); } catch (e) {} }
+  }
+  function closeCollectModal() {
+    var m = $('collectModal');
+    if (m) m.hidden = true;
+  }
+  function collectModalSave() {
+    var u = $('collectUrl'), k = $('collectKey');
+    var r = saveCollectConfig(u ? u.value : '', k ? k.value : '');
+    if (!r.ok) { collectModalMsg(r.error, 'err'); return r; }
+    collectModalMsg('');
+    closeCollectModal();
+    collectBanner('⚙ 설정 저장됨 — 이 기기에서만 ⚡ 즉시 수집을 쓸 수 있어요', 'ok');
+    return r;
+  }
+  function collectModalDelete() {
+    clearCollectConfig();
+    var u = $('collectUrl'), k = $('collectKey');
+    if (u) u.value = '';
+    if (k) k.value = '';
+    collectModalMsg('저장된 설정을 삭제했어요. 이제 ⚡를 누르면 설정 창이 열립니다.', 'ok');
+    collectBanner('');
+    return { ok: true };
+  }
+  function collectModalReset() {
+    clearCollectConfig();
+    var u = $('collectUrl'), k = $('collectKey');
+    if (u) { u.value = ''; try { if (u.focus) u.focus(); } catch (e) {} }
+    if (k) k.value = '';
+    collectModalMsg('입력칸을 비웠어요. 웹앱 URL과 비밀키를 다시 넣고 저장하세요.', 'info');
+    return { ok: true };
+  }
+
+  /* 트리거 URL: web app URL + ?key=<비밀키>. 이 문자열은 localStorage 값으로만 만들고 어디에도 저장·출력하지 않는다. */
+  function collectTargetUrl(cfg) {
+    var sep = cfg.url.indexOf('?') >= 0 ? '&' : '?';
+    return cfg.url + sep + 'key=' + encodeURIComponent(cfg.key) + '&t=' + Date.now();
+  }
+
+  /* Apps Script doGet은 302(script.googleusercontent.com)를 거치므로 브라우저 CORS가 막을 수 있다.
+   * 1) 일반 fetch로 JSON 응답을 먼저 읽어 보고(ok/cooldown/unauthorized 판별),
+   * 2) CORS·리다이렉트로 읽지 못하면 mode:'no-cors'(opaque)로 한 번 더 보낸다 — 요청은 서버에 도착하지만 응답 내용은 못 읽는다.
+   * 어느 쪽이든 실제 반영 여부는 아래 meta.json updatedAtTs 폴링으로 확인한다. */
+  function collectRequest(cfg) {
+    var target = collectTargetUrl(cfg);
+    return fetch(target, { method: 'GET', redirect: 'follow', cache: 'no-store' }).then(function (r) {
+      if (!r || r.type === 'opaque' || r.type === 'opaqueredirect') return { mode: 'opaque', status: 0, json: null };
+      if (typeof r.text !== 'function') return { mode: 'json', status: (r && r.status) || 0, json: null };
+      return r.text().then(function (txt) {
+        var j = null;
+        try { j = JSON.parse(txt); } catch (e) {}
+        if (!j && /^\s*</.test(txt || '')) return { mode: 'json', status: (r && r.status) || 0, json: null, html: true };
+        return { mode: 'json', status: (r && r.status) || 0, json: j };
+      });
+    }).catch(function () {
+      return fetch(target, { method: 'GET', mode: 'no-cors', redirect: 'follow', cache: 'no-store' }).then(function () {
+        return { mode: 'no-cors', status: 0, json: null };
+      }).catch(function () {
+        return { mode: 'failed', status: 0, json: null };
+      });
+    });
+  }
+
+  function fetchMetaTs() {
+    return fetchJSON(DATA + 'meta.json?t=' + Date.now(), true).then(function (m) {
+      return (m && m.updatedAtTs != null) ? m.updatedAtTs : null;
+    }).catch(function () { return null; });
+  }
+  function collectBaselineTs() {
+    return fetchMetaTs().then(function (ts) {
+      if (ts != null) return ts;
+      return (META && META.updatedAtTs != null) ? META.updatedAtTs : null;
+    });
+  }
+
+  function finishCollect(kind, message) {
+    var job = collectJob;
+    if (job && job.timer) clearTimeout(job.timer);
+    collectJob = null;
+    collecting = false;
+    var btn = $('syncCollect');
+    if (btn) { btn.classList.remove('busy'); btn.disabled = false; }
+    if (message) collectBanner(message, kind);
+    return kind;
+  }
+  function startCollectPolling(baseTs) {
+    var now = Date.now();
+    collectJob = { baseTs: baseTs, startedAt: now, deadlineAt: now + COLLECT_POLL_MAX_MS, timer: null, announced: false };
+    collectJob.timer = setTimeout(collectPollTick, COLLECT_POLL_START_MS);
+    return collectJob;
+  }
+  function collectJobSuccess(newTs) {
+    var job = collectJob;
+    if (job && job.timer) clearTimeout(job.timer);
+    collectBanner('✅ 새 데이터 도착 — 자동 새로고침 중…', 'ok');
+    return refreshAll().then(function () {
+      finishCollect('ok', '✅ 새 데이터 반영 완료 · 마지막 갱신 ' + kstHM(newTs) + ' KST');
+      return { refreshed: true, updatedAtTs: newTs };
+    }).catch(function (e) {
+      finishCollect('err', '새 데이터는 도착했지만 새로고침에 실패했어요: ' + e);
+      return { refreshed: false, error: String(e) };
+    });
+  }
+  function collectPollTick() {
+    var job = collectJob;
+    if (!job) return Promise.resolve(null);
+    var now = Date.now();
+    var final = now >= job.deadlineAt;
+    if (!job.announced) {
+      job.announced = true;
+      collectBanner('⏳ 수집 요청 보냄… 약 45초 뒤 자동 새로고침 (새 데이터 확인 중 · 최대 2분)', 'info');
+    }
+    return fetchMetaTs().then(function (ts) {
+      if (collectJob !== job) return null;
+      if (ts != null && job.baseTs != null && ts !== job.baseTs) return collectJobSuccess(ts);
+      if (job.baseTs == null && ts != null) job.baseTs = ts;
+      return null;
+    }).catch(function () { return null; }).then(function (r) {
+      if (collectJob !== job) return r;
+      if (final) {
+        var latest = (META && META.updatedAtTs != null) ? kstHM(META.updatedAtTs) : null;
+        finishCollect('info', '이미 최신 데이터예요' + (latest ? ' (마지막 갱신 ' + latest + ' KST)' : ''));
+        return null;
+      }
+      job.timer = setTimeout(collectPollTick, Math.max(0, Math.min(COLLECT_POLL_EVERY_MS, job.deadlineAt - Date.now())));
+      return r;
+    });
+  }
+
+  function collectNow() {
+    if (!isCollectConfigured()) {
+      collectBanner('');
+      openCollectModal();
+      return Promise.resolve({ opened: true });
+    }
+    if (collecting) return Promise.resolve({ busy: true });
+    var now = Date.now();
+    var waitMs = collectCooldownLeft(now);
+    if (waitMs > 0) {
+      var secs = Math.ceil(waitMs / 1000);
+      collectBanner('⏳ 방금 요청했어요 — ' + secs + '초 후 다시 보낼 수 있어요', 'warn');
+      return Promise.resolve({ cooldown: secs });
+    }
+    var cfg = collectConfig();
+    collecting = true;
+    lsSet(COLLECT_LS_LAST, String(now));   // 클라이언트 60초 잠금은 요청 시도 시점부터
+    var btn = $('syncCollect');
+    if (btn) { btn.classList.add('busy'); btn.disabled = true; }
+    collectBanner('⚡ 수집 요청 보냄… 약 45초 뒤 자동 새로고침', 'info');
+    return collectBaselineTs().then(function (baseTs) {
+      return collectRequest(cfg).then(function (res) { return { baseTs: baseTs, res: res || {} }; });
+    }).then(function (x) {
+      var res = x.res;
+      var j = res.json;
+      if (res.mode === 'failed') {
+        finishCollect('err', '❌ 네트워크 오류로 수집 요청을 보내지 못했어요. 연결과 웹앱 URL을 확인하세요.');
+        return { error: 'network' };
+      }
+      if (!j && res.html) {
+        finishCollect('err', '❌ 웹앱이 JSON 대신 HTML을 돌려줬어요 — 배포 액세스(모든 사용자)와 URL 끝 /exec을 확인하세요.');
+        return { error: 'html' };
+      }
+      if (!j && res.status && res.status >= 400) {
+        finishCollect('err', '❌ 수집 요청 실패: 웹앱 URL을 확인하세요. (HTTP ' + res.status + ')');
+        return { error: 'http', status: res.status };
+      }
+      if (j && j.ok === false) {
+        if (j.error === 'cooldown' || j.retryAfterSec) {
+          var rs = Math.ceil(+(j.retryAfterSec || 180));
+          finishCollect('warn', '⏳ 서버 쿨타임 중이에요 — 약 ' + rs + '초 후 다시 보낼 수 있어요');
+          return { error: 'cooldown', retryAfterSec: rs };
+        }
+        if (j.error === 'unauthorized') {
+          finishCollect('err', '❌ 비밀키가 맞지 않아요 — ⚙ 설정에서 다시 확인하세요');
+          return { error: 'unauthorized' };
+        }
+        finishCollect('err', '❌ 수집 요청이 거절됐어요 (' + String(j.error || 'error') + ')');
+        return { error: String(j.error || 'error') };
+      }
+      startCollectPolling(x.baseTs);
+      return { sent: true, mode: res.mode || 'json', baseline: x.baseTs };
+    }, function (e) {
+      finishCollect('err', '❌ 수집 요청 중 오류: ' + e);
+      return { error: 'exception' };
+    });
+  }
+
+  function bindCollect() {
+    var sc = $('syncCollect');
+    if (sc) sc.onclick = function () { return collectNow(); };
+    var cfg = $('collectCfg');
+    if (cfg) cfg.onclick = function () { openCollectModal(); };
+    var banner = $('collectBanner');
+    if (banner) banner.onclick = function () { collectBanner(''); };
+    var save = $('collectSave');
+    if (save) save.onclick = function () { return collectModalSave(); };
+    var del = $('collectDelete');
+    if (del) del.onclick = function () { return collectModalDelete(); };
+    var reset = $('collectReset');
+    if (reset) reset.onclick = function () { return collectModalReset(); };
+    var close = $('collectClose');
+    if (close) close.onclick = function () { closeCollectModal(); };
+    var modal = $('collectModal');
+    if (modal && modal.addEventListener) {
+      modal.addEventListener('click', function (e) { if (e && e.target === modal) closeCollectModal(); });
+    }
+    if (document.addEventListener) {
+      document.addEventListener('keydown', function (e) {
+        if (e && e.key === 'Escape') { var m = $('collectModal'); if (m && !m.hidden) closeCollectModal(); }
+      });
+    }
+  }
+
   // ------------------------------------------------------------ wiring
   function bind() {
+    bindCollect();
     var search = $('search');
     if (search) {
       search.oninput = searchNow;
@@ -1173,6 +1461,16 @@
     applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
     chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
     loadHoldings: loadHoldings, renderHoldings: renderHoldings, manualRefresh: manualRefresh,
+    collectNow: collectNow, collectConfig: collectConfig, saveCollectConfig: saveCollectConfig,
+    clearCollectConfig: clearCollectConfig, collectCooldownLeft: collectCooldownLeft,
+    openCollectModal: openCollectModal, closeCollectModal: closeCollectModal, bindCollect: bindCollect,
+    collectState: function () {
+      return { collecting: collecting, job: collectJob ? { baseTs: collectJob.baseTs, startedAt: collectJob.startedAt, deadlineAt: collectJob.deadlineAt } : null };
+    },
+    collectLimits: function () {
+      return { lockMs: COLLECT_LOCK_MS, pollStartMs: COLLECT_POLL_START_MS, pollEveryMs: COLLECT_POLL_EVERY_MS, pollMaxMs: COLLECT_POLL_MAX_MS,
+        lsUrl: COLLECT_LS_URL, lsKey: COLLECT_LS_KEY, lsLast: COLLECT_LS_LAST };
+    },
     holdStats: holdStats, lastPrice: lastPrice, holdOfItem: holdOfItem, guideFor: guideFor,
     holdMetrics: function (h) { return holdStats(h, lastPrice(seriesCache[h.sid] || []), META ? META.rateCh : null); },
     holdings: function () { return HOLD; }, holdup: function () { return { err: HOLD_ERR, bySid: holdBySid, byMarket: holdByMarket }; },

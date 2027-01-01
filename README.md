@@ -12,9 +12,10 @@ PC·모바일 반응형 차트와 우상향 랭킹으로 보여 주는 사이트
 
 - GitHub Pages는 `cache-control: max-age=600`으로 응답하므로, 페이지는 데이터 요청을 항상 `fetch(url, {cache:'no-store'})`로 보내고
   주소에 버전표를 붙입니다: `series/*.json`·`ranking/*.json`·`holdings.json`은 `?v=<meta.updatedAtTs>`, `meta.json`·`items.json`은 `?t=<요청시각>`.
-- `sw.js`는 앱 셸(`dlrjs-shell-v2`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
-  셸은 HTTP 캐시를 재검증(`no-cache`)해 새 배포를 다음 접속에 바로 반영합니다(내비게이션 요청은 그대로 요청). 새 셸 버전이 활성화되면 이전 v1 캐시는 지워집니다.
+- `sw.js`는 앱 셸(`dlrjs-shell-v3`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
+  셸은 HTTP 캐시를 재검증(`no-cache`)해 새 배포를 다음 접속에 바로 반영합니다(내비게이션 요청은 그대로 요청). 새 셸 버전이 활성화되면 이전 셸·데이터 캐시는 지워집니다.
 - 헤더의 `↻` 버튼은 메모리 캐시(`rankCache`·`seriesCache`)를 비우고 `meta.json`·`holdings.json`·현재 랭킹/보유 화면·열린 차트를 다시 불러옵니다.
+- 헤더의 `⚡` 버튼(즉시 수집)은 아래 `⚡ 즉시 수집` 절을 참고하세요.
 - `data/holdings.json`은 사람이 직접 관리하는 파일입니다. `scripts/sync_prices.py`는 이 파일을 쓰거나 지우지 않습니다(시리즈 폴더만 정리).
 
 ## 데이터
@@ -23,6 +24,7 @@ PC·모바일 반응형 차트와 우상향 랭킹으로 보여 주는 사이트
 - 순차 요청(요청 간 0.35초), 429는 `Retry-After`/지수 백오프, 404는 빈 시간대로 기록
 - 보관: 최근 336시간(14일) 롤링. `data/series/{sid}.json` 한 파일이 한 품목의 시계열이며,
   `meta.json`의 `hours` 목록으로 이미 받은 시간대를 건너뛰는 증분 수집을 합니다.
+- **빈 커밋 방지**: 새 시간대를 하나도 못 받았고(`stats["ok"] == 0`) 롤링 윈도우로 빠진 행·시간대 항목도 없으면 `write_series()`/`rebuild()`를 건너뛰고 조기 종료합니다(`--rebuild` 제외). `rebuild()`가 매번 `meta.json`의 `updatedAt`을 현재 시각으로 바꾸기 때문에, 이 가드가 없으면 데이터가 그대로여도 트리거마다 빈 커밋+Pages 재배포가 생깁니다. 그래서 트리거 간격을 5~15분으로 좁혀도 실제 커밋은 새 시간대가 올라오거나 윈도우를 벗어난 시계열이 있을 때만 생깁니다.
 - 랭킹 계산은 `price_chart.py`의 `compute_ranking`과 같은 식을 수집 스크립트에서 미리 계산해 두고,
   브라우저(`ranking.js`)는 필터·정렬·개수 제한만 적용합니다.
 
@@ -34,6 +36,83 @@ python3 scripts/sync_prices.py --rebuild  # 네트워크 없이 파생 JSON만 �
 python3 -m http.server 8000               # 로컬에서 페이지 확인 → http://localhost:8000/
 ```
 
+## ⚡ 즉시 수집 (Apps Script 웹앱 트리거)
+
+헤더 `↻` 옆의 `⚡` 버튼은 Apps Script 웹앱을 불러 GitHub Actions `update.yml`의 `workflow_dispatch`를 즉시 깨웁니다.
+
+- **보안**: 웹앱 URL과 비밀키(`TRIGGER_KEY`)는 공개 저장소·코드·커밋·JSON 어디에도 넣지 않습니다. 브라우저 `localStorage`(`dlrjs.collect.url`, `dlrjs.collect.key`)에만 기기별 1회 저장되고, 설정 모달의 “이 기기에만 저장, 공개 저장소에 안 올라감” 안내대로 서버로 전송되지 않습니다.
+- **설정**: 미설정 상태에서 `⚡`를 누르면 설정 모달이 열립니다(웹앱 URL·비밀키 `type="password"` 입력, 저장·삭제·⚙ 재설정). 헤더 `⚙`로도 언제든 다시 열 수 있습니다. URL은 `https://script.google.com/...` 형식만 허용합니다.
+- **동작**: 설정 후 `⚡`를 누르면 호출 전 `meta.json`의 `updatedAtTs`를 기준값으로 읽고, 웹앱을 호출한 뒤 30초부터 최대 2분까지 5초 간격으로 `meta.json?t=…`의 `updatedAtTs`가 바뀌는지 폴링합니다. 바뀌면 자동으로 `refreshAll()`(↻ 새로고침과 동일)하고, 2분 안에 안 바뀌면 “이미 최신 데이터예요”를 표시합니다.
+  - 진행 배너: `⚡ 수집 요청 보냄… 약 45초 뒤 자동 새로고침` → 성공/쿨타임/오류/최신 안내.
+  - 연타 방지: 클라이언트 60초 잠금(`dlrjs.collect.last`) + Apps Script `CacheService` 3분(180초) 쿨타임.
+- **CORS**: Apps Script `ContentService`는 `script.googleusercontent.com`으로 302 리다이렉트하며 브라우저 CORS 응답 헤더를 보장하지 않습니다. 그래서 ① 일반 `fetch`(`redirect:'follow'`)로 JSON 응답(`ok`/`cooldown`/`unauthorized`)을 먼저 읽어 보고, ② CORS로 읽지 못하면 `mode:'no-cors'`(opaque)로 한 번 더 보냅니다. opaque 응답은 본문을 읽을 수 없어 **실제 반영 여부는 `meta.json` 폴링으로만 확인**합니다(한계).
+
+### Apps Script 코드 (`Code.gs`)
+
+기존 `triggerDlrjs()`(시간 기반 트리거)는 그대로 두고, 아래 상수와 `doGet(e)`만 추가합니다. `GH_TOKEN`은 이미 Script Properties에 저장해 둔 Fine-grained PAT(`Actions: Read and write`)를 그대로 씁니다.
+
+```javascript
+// 공개 저장소에 커밋 금지! 본인만 아는 값으로 바꾸세요 (예: 32자리 랜덤 문자열).
+const TRIGGER_KEY = 'PUT_YOUR_TRIGGER_KEY_HERE';
+
+/** ⚡ 즉시 수집 웹앱 엔드포인트 (GET ?key=...) */
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  const json = (obj) => ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+
+  if (!TRIGGER_KEY || TRIGGER_KEY === 'PUT_YOUR_TRIGGER_KEY_HERE' || params.key !== TRIGGER_KEY) {
+    return json({ ok: false, error: 'unauthorized' });
+  }
+
+  const cache = CacheService.getScriptCache();
+  const lockKey = 'dlrjs_trigger_cooldown';
+  if (cache.get(lockKey)) {
+    return json({ ok: false, error: 'cooldown', retryAfterSec: 180 });
+  }
+  cache.put(lockKey, '1', 180); // 3분 쿨타임
+
+  try {
+    const token = PropertiesService.getScriptProperties().getProperty('GH_TOKEN');
+    if (!token) throw new Error('GH_TOKEN missing');
+    const url = 'https://api.github.com/repos/ce5jsk-lab/dlrjs/actions/workflows/update.yml/dispatches';
+    const res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ ref: 'main' })
+    });
+    const code = res.getResponseCode();
+    if (code !== 204) {
+      cache.remove(lockKey); // 실패했으면 쿨타임 해제
+      return json({ ok: false, error: 'dispatch_failed', status: code });
+    }
+    return json({ ok: true, queued: true, cooldownSec: 180, requestedAt: new Date().toISOString() });
+  } catch (err) {
+    cache.remove(lockKey);
+    return json({ ok: false, error: 'exception', message: String(err) });
+  }
+}
+```
+
+### 배포 4줄 절차
+
+1. Apps Script 프로젝트에 위 코드를 붙여넣고 `TRIGGER_KEY`를 본인만의 값으로 바꾼 뒤 저장합니다.
+2. **배포 → 새 배포 → 유형 선택(웹 앱)**.
+3. 설명 입력 · **실행 사용자: 나** · **액세스: 모든 사용자** → 배포.
+4. 나온 웹 앱 URL(`…/exec`)을 복사해 사이트 헤더 **⚙**(또는 ⚡ 미설정 클릭) 설정 모달에 **URL + TRIGGER_KEY**를 넣고 저장합니다.
+
+주의: 액세스를 “모든 사용자”로 하지 않으면 Google 로그인 HTML 페이지가 돌아와 ②의 JSON 판별에서 HTML 오류로 안내됩니다. 비밀키는 URL 쿼리(`?key=…`)로 전달되므로 Google·브라우저 기록에 남을 수 있습니다(공개 저장소엔 남지 않음).
+
+## 테스트
+
+```bash
+python3 -m unittest discover -s tests -p 'test_*.py' -v   # sync_prices.py 빈 커밋 방지 + 정적 자산 검사 (stdlib)
+node --test tests/*.test.js                               # ⚡ 즉시 수집 UI 단위 테스트 (Node 20+, 내장 test runner)
+sh tests/run_tests.sh                                     # 둘 다 실행 (node 없으면 JS만 건너뜀)
+```
+
 ## 화면
 
 - 카테고리 탭: `전체` + 거래소 공식 15개 카테고리(누르면 해당 카테고리 전량 표시)
@@ -42,6 +121,7 @@ python3 -m http.server 8000               # 로컬에서 페이지 확인 → ht
 - 우상향 랭킹: 기간·최소 거래량·동반 상승·눌림목·72h 눌림 기준(DIV/CH)·7개 정렬
 - 모바일(≤768px): 가로 스크롤 카테고리 탭, 카드형 랭킹(탭하면 차트로 이동), 터치 시 하단 고정 수치 바
 - PWA: 홈 화면에 추가 (manifest + service worker)
+- ⚡ 즉시 수집: 설정 모달(localStorage 전용) → Apps Script 웹앱 호출 → `meta.json` 폴링 → 자동 새로고침
 
 ## 보유 종목 (`data/holdings.json`)
 

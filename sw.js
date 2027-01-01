@@ -1,6 +1,7 @@
-/* dlrjs service worker — v2 caches; data and app shell are network-first (bypassing stale caches), cache only when offline. */
-const SHELL_CACHE = 'dlrjs-shell-v2';
-const DATA_CACHE = 'dlrjs-data-v2';
+/* dlrjs service worker — v3 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v3: ⚡ immediate collect UI (header button, settings modal, banner) — old v2 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v3';
+const DATA_CACHE = 'dlrjs-data-v3';
 const SHELL = ['./', './index.html', './style.css', './app.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

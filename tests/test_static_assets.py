@@ -1,0 +1,132 @@
+"""tests/test_static_assets.py — 정적 자산 회귀·보안 검사 (stdlib unittest만 사용).
+
+- ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
+- sw.js 캐시 버전이 v3로 올라갔는지
+- 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
+- 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
+실행: python3 -m unittest discover -s tests -p 'test_*.py' -v
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+class StaticAssetsTest(unittest.TestCase):
+    def test_header_has_refresh_collect_and_settings(self):
+        html = read("index.html")
+        # 기존 ↻ 새로고침 버튼 그대로
+        self.assertRegex(html, r'<button id="syncRefresh"[^>]*>↻</button>')
+        # ⚡ 즉시 수집 버튼이 ↻ 바로 옆에 있다
+        i_ref = html.index('id="syncRefresh"')
+        i_col = html.index('id="syncCollect"')
+        self.assertGreater(i_col, i_ref)
+        self.assertLess(i_col - i_ref, 400, "⚡ 버튼은 ↻ 버튼 옆에 있어야 한다")
+        self.assertRegex(html[i_col:i_col + 300], r">⚡</button>")
+        # 헤더 ⚙ + 진행 배너
+        self.assertIn('id="collectCfg"', html)
+        self.assertIn('id="collectBanner"', html)
+
+    def test_settings_modal_contents(self):
+        html = read("index.html")
+        for needle in [
+            'id="collectModal"', 'id="collectModalTitle"',
+            'id="collectUrl"', 'id="collectKey"', 'type="password"',
+            'id="collectSave"', 'id="collectDelete"', 'id="collectReset"', 'id="collectClose"',
+            "⚙ 재설정", "이 기기에만 저장, 공개 저장소에 안 올라감",
+        ]:
+            self.assertIn(needle, html, "설정 모달에 %s 가 있어야 한다" % needle)
+        # URL 입력은 비밀번호가 아니라 URL 타입, 키는 반드시 password 타입
+        self.assertRegex(html, r'<input id="collectUrl"[^>]*type="url"')
+        self.assertRegex(html, r'<input id="collectKey"[^>]*type="password"')
+
+    def test_collect_texts_and_security_principles(self):
+        js = read("app.js")
+        # 요구된 문구들
+        self.assertIn("수집 요청 보냄… 약 45초 뒤 자동 새로고침", js)
+        self.assertIn("이미 최신 데이터예요", js)
+        # localStorage 전용 (기기별 1회 설정) — URL/키 저장 키
+        self.assertIn("dlrjs.collect.url", js)
+        self.assertIn("dlrjs.collect.key", js)
+        self.assertIn("localStorage", js)
+        # 60초 클라이언트 잠금 · 30초부터 · 최대 2분 폴링 상수
+        self.assertRegex(js, r"COLLECT_LOCK_MS\s*=\s*60000\b")
+        self.assertRegex(js, r"COLLECT_POLL_START_MS\s*=\s*30000\b")
+        self.assertRegex(js, r"COLLECT_POLL_MAX_MS\s*=\s*120000\b")
+        # CORS 폴백: 일반 fetch → no-cors → meta.json 폴링
+        self.assertIn("no-cors", js)
+        self.assertIn("updatedAtTs", js)
+        # Apps Script 외 호스트로 키가 나가지 않게 URL 검증
+        self.assertIn("script.google.com", js)
+        self.assertIn("isValidCollectUrl", js)
+        # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
+        self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
+
+    def test_sw_cache_version_bumped_to_v3(self):
+        sw = read("sw.js")
+        self.assertIn("dlrjs-shell-v3", sw)
+        self.assertIn("dlrjs-data-v3", sw)
+        self.assertNotIn("dlrjs-shell-v2", sw)
+        self.assertNotIn("dlrjs-data-v2", sw)
+
+    def test_existing_features_untouched_in_html(self):
+        html = read("index.html")
+        for needle in ['id="syncRefresh"', 'id="refreshBtn"', 'id="rankTable"', 'id="holdingsWrap"',
+                       '<script src="ranking.js"></script>', '<script src="app.js"></script>']:
+            self.assertIn(needle, html)
+        css = read("style.css")
+        for needle in [".collectBanner", ".modalBackdrop", ".modalField", ".miniCollect"]:
+            self.assertIn(needle, css)
+        # 모바일 반응형 규칙 유지
+        self.assertIn("@media (max-width:768px)", css)
+
+    def test_no_secrets_or_tokens_in_repo(self):
+        """공개 저장소에 들어가면 안 되는 값(토큰·실제 배포 ID·실제 TRIGGER_KEY)이 없는지."""
+        skip_dirs = {".git", "data", "icons", "node_modules"}
+        patterns = {
+            "github_pat": re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+            "ghp_token": re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+            "gho_token": re.compile(r"\bgho_[A-Za-z0-9]{20,}"),
+            "apps_script_deployment_id": re.compile(r"AKfycb[A-Za-z0-9_-]{10,}"),
+            "google_api_key": re.compile(r"\bAIza[0-9A-Za-z_-]{20,}"),
+        }
+        files = []
+        for p in ROOT.rglob("*"):
+            if not p.is_file():
+                continue
+            if any(part in skip_dirs for part in p.relative_to(ROOT).parts):
+                continue
+            if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".svg", ".ico", ".webp"}:
+                continue
+            files.append(p)
+        self.assertGreater(len(files), 5)
+        for p in files:
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for name, rx in patterns.items():
+                self.assertIsNone(rx.search(text), "%s: %s 패턴이 %s에 있다" % (name, name, p.relative_to(ROOT)))
+        # Apps Script 코드의 키는 플레이스홀더만 허용
+        for rel in ("README.md", "app.js", "index.html"):
+            text = read(rel)
+            for m in re.finditer(r"TRIGGER_KEY\s*=\s*['\"]([^'\"]+)['\"]", text):
+                self.assertEqual(m.group(1), "PUT_YOUR_TRIGGER_KEY_HERE", "%s의 TRIGGER_KEY는 플레이스홀더여야 한다" % rel)
+
+    def test_sync_user_agent_has_no_secret(self):
+        py = read("scripts/sync_prices.py")
+        m = re.search(r'USER_AGENT\s*=\s*"([^"]+)"', py)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "poe2-price-chart-sync/1.0")
+        self.assertNotIn("pickle", m.group(1).lower())
+
+    def test_update_workflow_still_dispatches(self):
+        yml = read(".github/workflows/update.yml")
+        self.assertIn("workflow_dispatch", yml)
+        self.assertIn("scripts/sync_prices.py", yml)
+
+
+if __name__ == "__main__":
+    unittest.main()

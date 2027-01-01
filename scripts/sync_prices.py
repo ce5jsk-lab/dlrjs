@@ -17,6 +17,11 @@ Incremental design
   * meta.json keeps the list of collected hours ("hours") and known-empty hours
     ("missing"), so an hour already present is never fetched again.
   * Hours older than WINDOW_HOURS (default 336 = 14 days) drop off at the head.
+  * Empty-commit guard: if this run fetched nothing (stats["ok"] == 0) and the rolling
+    window dropped no rows/entries either, write_series()/rebuild() are skipped and the
+    script exits early. rebuild() stamps meta.json updatedAt with the current time, so
+    without this guard every trigger (e.g. every 5–15 minutes) would commit an otherwise
+    unchanged meta.json and redeploy GitHub Pages. (--rebuild always rebuilds.)
 
 Derived files (rebuilt on every sync, all relative paths for GitHub Pages):
   data/meta.json               sync time (KST), window, rate 1D->CH, categories, 728-item dict
@@ -528,12 +533,16 @@ def sync(window_hours=WINDOW_HOURS, max_fetch=None, rebuild_only=False):
         hours.update(ent["rows"].keys())
 
     # drop anything outside the rolling window
+    pruned_rows = 0
     for ent in series.values():
         for ts in list(ent["rows"].keys()):
             if ts < start or ts > end:
                 del ent["rows"][ts]
-    hours = {t for t in hours if start <= t <= end}
-    missing = {t for t in missing if start <= t <= end}
+                pruned_rows += 1
+    hours_kept = {t for t in hours if start <= t <= end}
+    missing_kept = {t for t in missing if start <= t <= end}
+    pruned_state = (len(hours) - len(hours_kept)) + (len(missing) - len(missing_kept))
+    hours, missing = hours_kept, missing_kept
 
     todo = [ts for ts in range(end, start - 1, -3600) if ts not in hours and ts not in missing]
     if rebuild_only:
@@ -567,6 +576,17 @@ def sync(window_hours=WINDOW_HOURS, max_fetch=None, rebuild_only=False):
             log(f"  {i + 1}/{len(todo)} 처리 (ok {stats['ok']} · 404 {stats['skip404']} · 오류 {stats['error']})")
         if i + 1 < len(todo):
             time.sleep(SLEEP_SEC)
+
+    # 빈 커밋 방지: 새 시간대(ok)도 없고 롤링 윈도우로 빠진 행·시간대 항목도 없으면
+    # write_series()/rebuild()를 건너뛰고 조기 종료한다. rebuild()는 매번 meta.json의
+    # updatedAt/updatedAtTs를 현재 시각으로 갱신하므로, 그대로 진행하면 데이터 변화가 없어도
+    # 커밋과 Pages 재배포가 생긴다(트리거 간격을 5~15분으로 줄여도 실제 커밋은 새 시간대·
+    # 윈도우 이탈이 생길 때만). --rebuild 는 강제 재생성이므로 예외.
+    # 이번 실행에서 새로 404로 기록된 missing 은 다음 성공(ok>0) 실행 때 함께 저장된다.
+    if not rebuild_only and stats["ok"] == 0 and pruned_rows == 0 and pruned_state == 0:
+        log(f"조기 종료: 신규 ok 0h · 윈도우 이탈 0행 → 변경 없음, write_series/rebuild 생략 "
+            f"(404 {stats['skip404']} · 오류 {stats['error']})")
+        return 0
 
     # drop series that ended up empty
     series = {sid: ent for sid, ent in series.items() if ent["rows"]}
