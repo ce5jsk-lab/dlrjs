@@ -1,7 +1,8 @@
 """tests/test_static_assets.py — 정적 자산 회귀·보안 검사 (stdlib unittest만 사용).
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
-- sw.js 캐시 버전이 v3로 올라갔는지
+- 🗺️ 경로석 탭(정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
+- sw.js 캐시 버전이 v4로 올라갔는지(이전 v3·v2 삭제)
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
 실행: python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -67,12 +68,63 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v3(self):
+    def test_sw_cache_version_bumped_to_v4(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v3", sw)
-        self.assertIn("dlrjs-data-v3", sw)
+        self.assertIn("dlrjs-shell-v4", sw)
+        self.assertIn("dlrjs-data-v4", sw)
+        self.assertNotIn("dlrjs-shell-v3", sw)
+        self.assertNotIn("dlrjs-data-v3", sw)
         self.assertNotIn("dlrjs-shell-v2", sw)
         self.assertNotIn("dlrjs-data-v2", sw)
+        # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
+        self.assertIn("'./waystone.js'", sw)
+
+    def test_waystone_tab_assets(self):
+        html = read("index.html")
+        # 상위 탭: 시세·랭킹 / 🗺️ 경로석
+        self.assertIn('id="topTabs"', html)
+        self.assertIn('id="tabMarket"', html)
+        self.assertRegex(html, r'<button id="tabWaystone"[^>]*>🗺️ 경로석</button>')
+        self.assertIn('id="waystonePanel"', html)
+        # 기능 1: 프리셋·등급·길이 표시·복사·실측 조건표
+        for needle in ['id="wsGrade"', 'data-grade="15+16"', 'id="wsPresets"',
+                       'data-preset="1카+"', 'data-preset="5카+"', 'data-preset="100카+"',
+                       'id="wsRegexOut"', 'id="wsCopy"', 'id="wsRegexMeta"',
+                       'id="wsExcludeDanger"', '실제 인게임 창고 필터 테스트 권장',
+                       'id="wsCustomGrid"', 'id="wsMode"', 'data-mode="and"', 'data-mode="any"',
+                       'id="wsRulesBox"', 'id="wsRulesList"', 'id="wsRuleFilter"',
+                       'data-rfilter="p10_10"', 'data-rfilter="p50_40"', 'data-rfilter="conds2"', 'data-rfilter="conds3"']:
+            self.assertIn(needle, html, "경로석 탭에 %s 가 있어야 한다" % needle)
+        # 기능 2: 판별기
+        for needle in ['id="wsPaste"', 'id="wsAnalyze"', 'id="wsResults"', 'id="wsClear"', 'class="wsExBtn"']:
+            self.assertIn(needle, html, "경로석 판별기에 %s 가 있어야 한다" % needle)
+        # 읽기 전용 출력(textarea readonly) + 복사 안내
+        self.assertRegex(html, r'<textarea id="wsRegexOut"[^>]*readonly')
+        self.assertIn('📋 복사', html)
+        # 스크립트 로드 순서: ranking.js → waystone.js → app.js
+        i_rank = html.index('<script src="ranking.js"></script>')
+        i_ws = html.index('<script src="waystone.js"></script>')
+        i_app = html.index('<script src="app.js"></script>')
+        self.assertLess(i_rank, i_ws)
+        self.assertLess(i_ws, i_app)
+        # waystone.js: 브라우저 전역 + Node module.exports 겸용, 실측 조건표·정규식 헬퍼 포함
+        ws = read("waystone.js")
+        for needle in ['window.Waystone', 'module.exports', 'MEASURED_RULES', 'minPercentRegex',
+                       'POE2WAY_5KA_ORIGINAL', 'buildPresetRegex', 'buildCustomRegex', 'buildRuleRegex',
+                       'parseWaystone', 'gradeWaystone', 'analyzeText', 'EXAMPLES', '실측 기준']:
+            self.assertIn(needle, ws, "waystone.js 에 %s 가 있어야 한다" % needle)
+        # 외부 라이브러리/네트워크 호출 없는 순수 로직
+        self.assertNotRegex(ws, r'\bfetch\s*\(')
+        self.assertNotIn('http://', ws)
+        self.assertNotIn('https://', ws)
+        # app.js 연동(최소 침습): window.Waystone 사용 + 기존 기능 유지
+        js = read("app.js")
+        for needle in ['bindWaystone', 'window.Waystone', 'wsRegexOut', 'wsPaste', 'wsRulesList',
+                       'wsCopyText', 'wsShow', 'navigator.clipboard', 'execCommand']:
+            self.assertIn(needle, js, "app.js 에 %s 연동이 있어야 한다" % needle)
+        css = read("style.css")
+        for needle in ['.topTabs', '.wsCard', '.wsBadge', '.wsOut', '.wsRule', '.wsToast']:
+            self.assertIn(needle, css, "style.css 에 %s 스타일이 있어야 한다" % needle)
 
     def test_existing_features_untouched_in_html(self):
         html = read("index.html")

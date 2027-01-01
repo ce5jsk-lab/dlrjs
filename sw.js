@@ -1,8 +1,8 @@
-/* dlrjs service worker — v3 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v3: ⚡ immediate collect UI (header button, settings modal, banner) — old v2 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v3';
-const DATA_CACHE = 'dlrjs-data-v3';
-const SHELL = ['./', './index.html', './style.css', './app.js', './ranking.js',
+/* dlrjs service worker — v4 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v4: 🗺️ 경로석 tab (waystone.js generator + value checker) — old v3 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v4';
+const DATA_CACHE = 'dlrjs-data-v4';
+const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

@@ -228,3 +228,106 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
 @media (min-width:769px){
  #readout{display:none !important}
 }
+
+/* ---------- 🗺️ waystone tab (경로석 정규식 생성 + 가치 판별) ---------- */
+#waystonePanel[hidden],#chartPanel[hidden],#rankWrap[hidden]{display:none !important}
+.topTabs{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 12px}
+.topTabs button{padding:7px 16px;border-radius:18px;font-size:14px;font-weight:700;background:#1a1d24;border:1px solid #3a3f4a;color:#cbd5e1}
+.topTabs button:hover{background:#24304a;color:#fff}
+.topTabs button.on{background:#2d4a7a;border-color:#5c8ae0;color:#fff}
+.wsPanel h3{margin:4px 0 8px;font-size:18px}
+.wsPanel h3 .sub{color:#889;font-size:12px;font-weight:400}
+.wsCard{background:#171a20;border:1px solid #2b303b;border-radius:10px;padding:12px 14px;margin:8px 0 14px}
+.wsH{margin:0 0 8px;font-size:15px}
+.wsH .sub{color:#889;font-size:12px;font-weight:400}
+.wsNote{min-height:16px;color:#9ab;margin-top:0}
+.wsDetails{margin:8px 0;border:1px solid #2b303b;border-radius:8px;padding:5px 10px;background:#14171c}
+.wsDetails summary{cursor:pointer;color:#cbd5e1;font-size:13px;font-weight:700;padding:4px 0}
+.wsCustomGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:6px 14px;margin:8px 0}
+.wsStatRow{display:flex;align-items:center;gap:6px;font-size:13px;color:#cbd5e1;min-height:0}
+.wsStatRow .wsStatName{min-width:108px}
+.wsStatRow input[type=number]{width:84px;padding:4px 6px;font-size:13px}
+.wsExcludeRow{font-size:13px}
+.wsExclude{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.wsWarnSmall{color:#e8a33d;font-size:12px}
+.wsOutRow{display:flex;gap:8px;align-items:stretch;margin:8px 0 4px}
+.wsOut{flex:1;width:100%;min-height:66px;background:#0f1216;border:1px solid #3a3f4a;border-radius:6px;color:#9fe8c0;font-family:ui-monospace,'D2Coding',Consolas,monospace;font-size:12.5px;line-height:1.5;padding:8px 10px;resize:vertical;white-space:pre-wrap;word-break:break-all}
+.wsCopyBtn{flex:0 0 auto;padding:8px 16px;font-weight:700;border-radius:8px;background:#2d4a7a;border-color:#5c8ae0;color:#fff}
+.wsCopyBtn:hover{background:#3a5d96}
+.wsRegexMeta{font-size:12px;color:#889;min-height:18px;margin-bottom:4px;line-height:1.5}
+.wsLen{display:inline-block;padding:1px 8px;border-radius:10px;background:#1e2128;border:1px solid #3a3f4a;color:#bcd;font-variant-numeric:tabular-nums;font-weight:700}
+.wsLen.over{background:#3a2f12;border-color:#6b5518;color:#ffd479}
+.wsLenWarn{color:#ffd479}
+.wsRuleFilter{margin:4px 0}
+.wsRulesList{max-height:380px;overflow:auto;margin-top:4px;border-top:1px solid #23262d}
+.wsRule{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 2px;border-bottom:1px solid #1f232b;font-size:12.5px}
+.wsRuleMain{flex:1;min-width:0}
+.wsRuleId{color:#889;font-variant-numeric:tabular-nums;margin-right:4px}
+.wsRuleText{color:#dbe3ee}
+.wsRuleShort{color:#6f7d92;font-size:11px}
+.wsRuleSide{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.wsFrom{color:#7be495;font-weight:700}
+.wsTyp{color:#ffd479;font-weight:700}
+.wsRuleCopy{padding:2px 9px;font-size:12px;border-radius:12px}
+.wsPaste{width:100%;min-height:150px;background:#0f1216;border:1px solid #3a3f4a;border-radius:8px;color:#e6e6e6;font-size:13px;line-height:1.5;padding:8px 10px;resize:vertical;white-space:pre-wrap}
+.wsPrimary{padding:7px 18px;font-weight:700;background:#2d4a7a;border-color:#5c8ae0;color:#fff;border-radius:8px}
+.wsResults{margin-top:10px}
+.wsHint{color:#889;font-size:13px;margin:6px 0}
+.wsHint.warn{color:#ffd479}
+.wsResultSummary{color:#889;font-size:12px;margin-bottom:6px}
+.wsRes{background:#12151a;border:1px solid #2b303b;border-radius:10px;padding:10px 12px;margin:8px 0}
+.wsResHead{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.wsResName{font-weight:700;font-size:15px;color:#fff}
+.wsPill{font-size:11px;padding:1px 8px;border-radius:10px;background:#1e2128;border:1px solid #3a3f4a;color:#9ab}
+.wsPill.wsCorrupt{background:#3a1c1c;border-color:#7a3232;color:#ff8a8a}
+.wsResMeta{color:#889;font-size:12px;margin:3px 0 6px}
+.wsBadgeRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0}
+.wsBadge{display:inline-block;padding:4px 12px;border-radius:14px;font-weight:800;font-size:14px;background:#173b2c;border:1px solid #2f6b45;color:#7be495}
+.wsBadge.below{background:#1e2128;border-color:#3a3f4a;color:#9ab}
+.wsTag{font-size:11px;padding:1px 7px;border-radius:8px;background:#23324a;border:1px solid #3a5a8a;color:#bcd7ff}
+.wsTag.none{background:#1e2128;border-color:#3a3f4a;color:#889}
+.wsTierNote{color:#ffd479;font-size:12px;margin:2px 0}
+.wsStats{display:flex;flex-wrap:wrap;gap:4px 6px;margin:6px 0 8px}
+.wsStat{font-size:12px;padding:2px 8px;border-radius:10px;background:#1a1d24;border:1px solid #2b303b;color:#9ab}
+.wsStat b{color:#e6e6e6}
+.wsStat.zero{opacity:.6}
+.wsStat.zero b{color:#778}
+.wsHi{display:flex;flex-direction:column;gap:2px;font-size:13px;background:#141b16;border:1px solid #2a4a36;border-radius:8px;padding:6px 10px;margin:4px 0 8px}
+.wsHiLab{color:#8fb5a5;font-size:12px;margin-right:4px}
+.wsHi b{color:#7be495;font-size:14px}
+.wsHiSub{color:#889;font-size:12px}
+.wsSecTitle{font-size:12px;color:#9ab;font-weight:700;margin:8px 0 4px}
+.wsRuleHits{list-style:none;padding:0;margin:0}
+.wsRuleHits li{padding:5px 0;border-bottom:1px solid #1f232b;font-size:12.5px}
+.wsHitId{color:#889}
+.wsHitText{color:#dbe3ee}
+.wsHitVal{color:#ffd479;margin-left:4px;white-space:nowrap}
+.wsHitEv{color:#7be495;font-size:11.5px;margin-top:2px}
+.wsGaps{font-size:12.5px;color:#cbd5e1;margin:8px 0 4px;line-height:1.5}
+.wsGaps b{color:#ffd479;margin-right:4px}
+.wsRisks{margin:6px 0 4px;font-size:12.5px}
+.wsRisk{margin:3px 0;line-height:1.4}
+.wsRisk.danger{color:#ff8a8a}
+.wsRisk.caution{color:#ffd479}
+.wsRiskNone{color:#889;font-size:12px}
+.wsOpts{margin-top:6px;font-size:12px;color:#9ab}
+.wsOpts summary{cursor:pointer}
+.wsOpts ul{margin:4px 0 0;padding-left:18px}
+.wsOptName{color:#bcd7ff;margin-right:4px}
+.wsToast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(12px);background:#23324a;border:1px solid #5c8ae0;color:#fff;padding:8px 16px;border-radius:18px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:120;max-width:90vw;text-align:center}
+.wsToast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.wsToast.err{background:#3a1c1c;border-color:#7a3232;color:#ffb3b3}
+
+@media (max-width:768px){
+ .topTabs{gap:6px}
+ .topTabs button{flex:1 1 0;min-height:42px;font-size:15px;padding:7px 8px}
+ .wsCard{padding:10px}
+ .wsOutRow{flex-direction:column}
+ .wsCopyBtn{min-height:42px}
+ .wsOut{font-size:12px}
+ .wsRule{flex-direction:column;align-items:flex-start;gap:4px}
+ .wsRuleSide{flex-wrap:wrap}
+ .wsStatRow input[type=number]{width:76px;min-height:34px}
+ .wsRuleCopy{min-height:32px}
+ .wsRuleFilter .btnGroup button{min-height:34px;padding:5px 10px}
+}

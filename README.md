@@ -3,7 +3,7 @@
 PoE2 화폐 교환소(Conquerors of Wraeclast) 시간별 시세를 정적 JSON으로 보관하고, 브라우저에서
 PC·모바일 반응형 차트와 우상향 랭킹으로 보여 주는 사이트입니다. GitHub Pages에서 그대로 동작합니다.
 
-- 페이지: `index.html` · `app.js` · `ranking.js` · `style.css` · `manifest.json` · `sw.js`
+- 페이지: `index.html` · `app.js` · `ranking.js` · `waystone.js` · `style.css` · `manifest.json` · `sw.js`
 - 데이터: `data/meta.json` · `data/items.json` · `data/ranking/{1,3,7,0}.json` · `data/series/{sid}.json` · `data/holdings.json`
 - 수집: `scripts/sync_prices.py` (Python 3 표준 라이브러리만) · `scripts/dict.json` (728종 사전)
 - 자동 갱신: `.github/workflows/update.yml` (매시간 `17 * * * *`, `workflow_dispatch`)
@@ -12,7 +12,7 @@ PC·모바일 반응형 차트와 우상향 랭킹으로 보여 주는 사이트
 
 - GitHub Pages는 `cache-control: max-age=600`으로 응답하므로, 페이지는 데이터 요청을 항상 `fetch(url, {cache:'no-store'})`로 보내고
   주소에 버전표를 붙입니다: `series/*.json`·`ranking/*.json`·`holdings.json`은 `?v=<meta.updatedAtTs>`, `meta.json`·`items.json`은 `?t=<요청시각>`.
-- `sw.js`는 앱 셸(`dlrjs-shell-v3`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
+- `sw.js`는 앱 셸(`dlrjs-shell-v4`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
   셸은 HTTP 캐시를 재검증(`no-cache`)해 새 배포를 다음 접속에 바로 반영합니다(내비게이션 요청은 그대로 요청). 새 셸 버전이 활성화되면 이전 셸·데이터 캐시는 지워집니다.
 - 헤더의 `↻` 버튼은 메모리 캐시(`rankCache`·`seriesCache`)를 비우고 `meta.json`·`holdings.json`·현재 랭킹/보유 화면·열린 차트를 다시 불러옵니다.
 - 헤더의 `⚡` 버튼(즉시 수집)은 아래 `⚡ 즉시 수집` 절을 참고하세요.
@@ -109,7 +109,7 @@ function doGet(e) {
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v   # sync_prices.py 빈 커밋 방지 + 정적 자산 검사 (stdlib)
-node --test tests/*.test.js                               # ⚡ 즉시 수집 UI 단위 테스트 (Node 20+, 내장 test runner)
+node --test tests/*.test.js                               # ⚡ 즉시 수집 UI + 🗺️ 경로석 정규식/판별기 단위 테스트 (Node 20+, 내장 test runner)
 sh tests/run_tests.sh                                     # 둘 다 실행 (node 없으면 JS만 건너뜀)
 ```
 
@@ -122,6 +122,16 @@ sh tests/run_tests.sh                                     # 둘 다 실행 (node
 - 모바일(≤768px): 가로 스크롤 카테고리 탭, 카드형 랭킹(탭하면 차트로 이동), 터치 시 하단 고정 수치 바
 - PWA: 홈 화면에 추가 (manifest + service worker)
 - ⚡ 즉시 수집: 설정 모달(localStorage 전용) → Apps Script 웹앱 호출 → `meta.json` 폴링 → 자동 새로고침
+
+## 🗺️ 경로석 (waystone.js)
+
+상위 탭 **🗺️ 경로석**에서 두 가지를 씁니다. 순수 로직은 `waystone.js`(브라우저 `window.Waystone` + Node `module.exports`)에 분리되어 `tests/waystone.test.js`로 단위 테스트합니다.
+
+1. **창고 검색 정규식 생성기** — 등급(15+16·15·16·전체) + 가치 프리셋(1카+~100카+) 또는 커스텀 옵션 빌더(5대 보상 체크박스 + 최소 %, AND/OR) + `위험 옵션 제외`(`!용어` 부정 검색) → PoE2 창고 검색창에 붙여넣을 정규식과 길이(200자 초과 경고) 표시, `📋 복사`.
+   - `5카+`(15등급)는 POE2WAY 실측 5카 원문과 문자 단위 동일, `1·3·4카+`는 실측 기반 초안, `10카+` 이상은 외삽 추정입니다.
+   - **실측 조건표(고유 72개)**: POE2WAY 1~5카 실측 테이블의 중복 제거 조건 전체를 `MEASURED_RULES`에 등록. 접기/펼치기 표에서 `전체 / 하한 10카+ / 보통 40카+ / 2옵션 / 3옵션+` 필터와 규칙별 원클릭 정규식 복사.
+2. **내 경로석 가치 판별기** — 인게임 `Ctrl+C` / `Ctrl+Alt+C` 복사본을 붙여넣으면(여러 장 연속 가능) 이름·등급·몬스터/아이템 레벨·부활·타락, 5대 보상 수치, 위험(🔴)/주의(🟡) 옵션을 파싱하고 실측 조건표에 대조해 **`하한(90% 이상): X카부터 · 보통(중간가): Y카`** 배지와 매칭 규칙 상위 5개·근거·아쉬운 점을 보여 줍니다. 어디에도 해당하지 않으면 `1카 미만 (자사용)`.
+   - 거래소 실시간 최저가 API가 아니라 실측 표 기반 **추정치**이며, 위험 옵션 제외 토글·창고 글자 수 제한은 실제 인게임에서 확인이 필요합니다.
 
 ## 보유 종목 (`data/holdings.json`)
 

@@ -1275,8 +1275,332 @@
   }
 
   // ------------------------------------------------------------ wiring
+  // ------------------------------------------------------------ 🗺️ pathstone tab (waystone.js)
+  var WS = null;
+  var wsToastTimer = null;
+  var wsAnalyzeTimer = null;
+
+  function wsW() { return (typeof window !== 'undefined' && window.Waystone) || null; }
+
+  function wsDefaultMin(key) {
+    var d = { efficiency: 30, monsterRarity: 50, itemRarity: 35, waystoneChance: 110, packSize: 40 };
+    return d[key] || 30;
+  }
+
+  function wsInitState() {
+    var W = wsW();
+    WS = { grade: '15+16', preset: '5카+', useCustom: false, customMode: 'and', excludeDanger: false, ruleFilter: 'all', custom: {} };
+    if (W) W.STATS.forEach(function (st) { WS.custom[st.key] = { on: false, min: wsDefaultMin(st.key) }; });
+  }
+
+  function wsCustomConds() {
+    var W = wsW(), out = [];
+    if (!W || !WS) return out;
+    W.STATS.forEach(function (st) { if (WS.custom[st.key] && WS.custom[st.key].on) out.push({ stat: st.key, min: WS.custom[st.key].min }); });
+    return out;
+  }
+
+  function wsComputeRegex() {
+    var W = wsW();
+    if (!W || !WS) return '';
+    if (WS.useCustom) {
+      return W.buildCustomRegex({ grade: WS.grade, conds: wsCustomConds(), mode: WS.customMode, excludeDanger: WS.excludeDanger });
+    }
+    return W.buildPresetRegex(WS.preset, WS.grade, { excludeDanger: WS.excludeDanger });
+  }
+
+  function wsPresetNoteText() {
+    var W = wsW();
+    if (!W || !WS) return '';
+    if (WS.useCustom) {
+      return '커스텀 옵션 빌더 · ' + (WS.customMode === 'and' ? '모두 만족(AND)' : '핵심 중 조합(OR)') + ' · 선택한 옵션 ' + wsCustomConds().length + '개';
+    }
+    var p = W.getPreset(WS.preset);
+    if (!p) return '';
+    var badge = p.measured ? ('실측 기반' + (p.source === '실측' ? '' : '')) : '추정 · 거래소 표본으로 지속 보정 예정';
+    return badge + ' — ' + p.note;
+  }
+
+  function wsSyncButtons() {
+    if (!WS) return;
+    document.querySelectorAll('#wsGrade button[data-grade]').forEach(function (b) {
+      var on = b.getAttribute('data-grade') === WS.grade;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('#wsPresets button[data-preset]').forEach(function (b) {
+      b.classList.toggle('on', !WS.useCustom && b.getAttribute('data-preset') === WS.preset);
+    });
+    document.querySelectorAll('#wsMode button[data-mode]').forEach(function (b) {
+      b.classList.toggle('on', WS.useCustom && b.getAttribute('data-mode') === WS.customMode);
+    });
+    document.querySelectorAll('#wsRuleFilter button[data-rfilter]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-rfilter') === WS.ruleFilter);
+    });
+  }
+
+  function wsRender() {
+    var W = wsW();
+    if (!W || !WS) return;
+    var out = wsComputeRegex();
+    var ta = $('wsRegexOut'); if (ta) ta.value = out;
+    var note = $('wsPresetNote'); if (note) note.textContent = wsPresetNoteText();
+    var meta = $('wsRegexMeta');
+    if (meta) {
+      if (!out) {
+        meta.innerHTML = '<span class="wsLenWarn">옵션을 1개 이상 체크하거나 위의 프리셋 버튼을 눌러 주세요.</span>';
+      } else {
+        var info = W.regexInfo(out);
+        meta.innerHTML = '<span class="wsLen' + (info.warn ? ' over' : '') + '">' + info.length + '자</span>' +
+          (info.warn
+            ? ' <span class="wsLenWarn">⚠ ' + W.LEN_WARN + '자 초과 — 창고 검색창 글자 수 제한에 걸릴 수 있어요. 등급을 좁히거나 커스텀 옵션을 줄여 보세요.</span>'
+            : ' <span class="muted">창고 검색창에 그대로 붙여넣기</span>');
+      }
+    }
+    wsSyncButtons();
+  }
+
+  function wsBtnFrom(e, attr) {
+    var t = e && e.target;
+    while (t && t.getAttribute) {
+      if (t.getAttribute(attr)) return t;
+      t = t.parentNode;
+    }
+    return null;
+  }
+
+  function wsToast(msg, ok) {
+    var t = $('wsToast'); if (!t) return;
+    t.textContent = msg;
+    t.className = 'wsToast show' + (ok === false ? ' err' : '');
+    if (wsToastTimer) clearTimeout(wsToastTimer);
+    wsToastTimer = setTimeout(function () { t.className = 'wsToast'; }, 2200);
+  }
+
+  function wsLegacyCopy(text, ok, bad) {
+    try {
+      var tmp = document.createElement('textarea');
+      tmp.value = text;
+      tmp.setAttribute('readonly', '');
+      tmp.style.position = 'fixed'; tmp.style.top = '-1000px'; tmp.style.left = '0';
+      document.body.appendChild(tmp);
+      tmp.select();
+      if (tmp.setSelectionRange) tmp.setSelectionRange(0, text.length);
+      var done = document.execCommand && document.execCommand('copy');
+      document.body.removeChild(tmp);
+      if (done) ok(); else bad();
+    } catch (e) { bad(); }
+  }
+
+  function wsCopyText(text, okMsg) {
+    if (!text) { wsToast('복사할 정규식이 없어요. 옵션을 먼저 골라 주세요.', false); return; }
+    var ok = function () { wsToast(okMsg || '복사 완료! 창고 검색창에 Ctrl+V 해보세요', true); };
+    var bad = function () { wsToast('복사 실패 — 텍스트 박스를 길게 눌러 직접 복사해 주세요', false); };
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, function () { wsLegacyCopy(text, ok, bad); });
+      } else {
+        wsLegacyCopy(text, ok, bad);
+      }
+    } catch (e) { wsLegacyCopy(text, ok, bad); }
+  }
+
+  function wsRenderRules() {
+    var W = wsW();
+    if (!W || !WS) return;
+    var box = $('wsRulesList'); if (!box) return;
+    var list = W.filterRules(WS.ruleFilter);
+    var html = '';
+    list.forEach(function (r) {
+      html += '<div class="wsRule" data-rule-id="' + r.id + '">' +
+        '<div class="wsRuleMain"><span class="wsRuleId">#' + r.id + '</span>' +
+        '<span class="wsRuleText">' + esc(r.text) + '</span> ' +
+        '<span class="wsRuleShort">' + esc(r.short) + '</span></div>' +
+        '<div class="wsRuleSide"><span class="wsFrom" title="하한(매출 상위 90% 이상) ~카부터">하한 ' + r.p10 + '카부터</span>' +
+        '<span class="wsTyp" title="보통(중앙값 P50)">보통 ' + r.p50 + '카</span>' +
+        '<button type="button" class="wsRuleCopy" data-rule-copy="' + r.id + '" title="이 규칙의 창고 검색 정규식을 복사">📋 복사</button></div></div>';
+    });
+    box.innerHTML = html || '<div class="wsHint">해당하는 규칙이 없어요.</div>';
+    var cnt = $('wsRuleCount'); if (cnt) cnt.textContent = list.length + ' / ' + W.MEASURED_RULES.length + '개';
+  }
+
+  function wsCardHtml(it) {
+    var W = wsW();
+    var j = it.judge || W.gradeWaystone(it), v = j.verdict;
+    var h = '<div class="wsRes' + (v.matched ? '' : ' below') + '">';
+    h += '<div class="wsResHead"><span class="wsResName">' + esc(it.name || '(이름 없음)') + '</span>' +
+      '<span class="wsPill">경로석' + (it.grade ? ' · ' + esc(it.grade) : '') + '</span>' +
+      (it.corrupted ? '<span class="wsPill wsCorrupt">타락</span>' : '') + '</div>';
+    h += '<div class="wsResMeta">몬스터 레벨 ' + (it.monsterLevel == null ? '—' : it.monsterLevel) +
+      ' · 아이템 레벨 ' + (it.itemLevel == null ? '—' : it.itemLevel) +
+      ' · 부활 ' + (it.revives == null ? '—' : it.revives) + '회</div>';
+    h += '<div class="wsBadgeRow"><span class="wsBadge' + (v.matched ? '' : ' below') + '">' + esc(v.badge) + '</span>' +
+      '<span class="wsTag' + (v.matched ? '' : ' none') + '">' + esc(v.tag) + '</span></div>';
+    if (j.tierNote) h += '<div class="wsTierNote">' + esc(j.tierNote) + '</div>';
+    h += '<div class="wsStats">';
+    W.STATS.forEach(function (st) {
+      var val = it.stats[st.key];
+      h += '<span class="wsStat' + (val == null ? ' zero' : '') + '">' + esc(st.label) + ' <b>' + (val == null ? '—' : (val + '%')) + '</b></span>';
+    });
+    h += '</div>';
+    if (v.matched) {
+      h += '<div class="wsHi">' +
+        '<div><span class="wsHiLab">최고 보통가(P50)</span> <b>' + v.p50 + '카</b> <span class="wsHiSub">' + esc(j.bestByP50.text) + '</span></div>' +
+        '<div><span class="wsHiLab">최고 하한가(P10)</span> <b>' + v.p10 + '카부터</b> <span class="wsHiSub">' + esc(j.bestByP10.text) + '</span></div>' +
+        (j.bestByP50.ruleId !== j.bestByP10.ruleId ? '<div class="wsHiSub">※ 최고 보통가와 최고 하한가는 서로 다른 규칙에서 나왔어요.</div>' : '') +
+        '</div>';
+    }
+    if (j.matched.length) {
+      h += '<div class="wsSecTitle">매칭된 실측 규칙 상위 ' + j.top.length + '개 <span class="muted">(전체 ' + j.matched.length + '개 매칭)</span></div><ul class="wsRuleHits">';
+      j.top.forEach(function (m) {
+        var ev = m.evidence.map(function (e) { return e.label + ' ' + (e.value == null ? '—' : e.value + '%') + ' ≥ ' + e.min + '%'; }).join(', ');
+        h += '<li><span class="wsHitId">#' + m.ruleId + '</span> <span class="wsHitText">' + esc(m.text) + '</span> ' +
+          '<span class="wsHitVal">하한 ' + m.p10 + '카부터 · 보통 ' + m.p50 + '카</span>' +
+          '<div class="wsHitEv">✓ ' + esc(ev) + '</div></li>';
+      });
+      h += '</ul>';
+    }
+    h += '<div class="wsGaps"><b>아쉬운 점</b> ' + (j.gaps.length ? esc(j.gaps.join(' · ')) : '없음') + '</div>';
+    h += '<div class="wsRisks">';
+    if (!it.risks.length) h += '<span class="wsRiskNone">감지된 위험·주의 키워드 없음</span>';
+    it.dangers.forEach(function (r) { h += '<div class="wsRisk danger">🔴 <b>' + esc(r.label) + '</b> — ' + esc(r.text) + '</div>'; });
+    it.cautions.forEach(function (r) { h += '<div class="wsRisk caution">🟡 <b>' + esc(r.label) + '</b> — ' + esc(r.text) + '</div>'; });
+    h += '</div>';
+    if (it.options.length) {
+      h += '<details class="wsOpts"><summary>옵션 전체 보기 (' + it.options.length + '개)</summary><ul>';
+      it.options.forEach(function (o) {
+        h += '<li>' + (o.name ? '<span class="wsOptName">' + esc(o.name) + '</span>' : '') + esc(o.text) + '</li>';
+      });
+      h += '</ul></details>';
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function wsRenderResults() {
+    var W = wsW();
+    var out = $('wsResults'); if (!W || !out) return;
+    var ta = $('wsPaste'), text = ta ? ta.value : '';
+    if (!text.trim()) {
+      out.innerHTML = '<p class="wsHint">경로석 텍스트를 붙여넣고 <b>🔎 판별</b>을 누르면 여기에 결과가 나와요. (인게임에서 <b>Ctrl+C</b> 또는 <b>Ctrl+Alt+C</b>)</p>';
+      return;
+    }
+    var items = W.analyzeText(text);
+    if (!items.length) {
+      out.innerHTML = '<p class="wsHint warn">경로석 형식이 아니에요. <code>아이템 종류: 경로석</code> … <code>경로석 (15등급)</code> 형식으로 복사한 텍스트를 붙여넣어 주세요.</p>';
+      return;
+    }
+    var html = '<div class="wsResultSummary">경로석 ' + items.length + '장 판별 · POE2WAY 실측 조건표(하한 P10 / 보통 P50) 대조</div>';
+    items.forEach(function (it) { html += wsCardHtml(it); });
+    out.innerHTML = html;
+  }
+
+  function wsShow(view) {
+    var market = view !== 'waystone';
+    ['chartPanel', 'rankWrap'].forEach(function (id) { var el = $(id); if (el) el.hidden = !market; });
+    var wp = $('waystonePanel'); if (wp) wp.hidden = market;
+    var tm = $('tabMarket'), tw = $('tabWaystone');
+    if (tm) { tm.classList.toggle('on', market); tm.setAttribute('aria-selected', market ? 'true' : 'false'); }
+    if (tw) { tw.classList.toggle('on', !market); tw.setAttribute('aria-selected', !market ? 'true' : 'false'); }
+    try {
+      if (window.history && window.history.replaceState && typeof location !== 'undefined') {
+        var base = location.pathname + location.search;
+        window.history.replaceState(null, '', market ? base : base + '#waystone');
+      }
+    } catch (e) {}
+    if (market) {
+      try { draw(); } catch (e) {}
+    } else {
+      wsRender(); wsRenderRules(); wsRenderResults();
+    }
+  }
+
+  function bindWaystone() {
+    var W = wsW();
+    if (!W) return;
+    if (!WS) wsInitState();
+    // HTML 의 기본 수치(input value)를 상태에 반영
+    W.STATS.forEach(function (st) {
+      var min = $('wsMin_' + st.key);
+      if (min && min.value !== '' && isFinite(+min.value)) WS.custom[st.key].min = W.normalizeMin(min.value);
+    });
+
+    var tm = $('tabMarket'), tw = $('tabWaystone');
+    if (tm) tm.onclick = function () { wsShow('market'); };
+    if (tw) tw.onclick = function () { wsShow('waystone'); };
+
+    var g = $('wsGrade');
+    if (g) g.onclick = function (e) {
+      var b = wsBtnFrom(e, 'data-grade'); if (!b) return;
+      WS.grade = b.getAttribute('data-grade'); wsRender(); wsRenderRules();
+    };
+    var pr = $('wsPresets');
+    if (pr) pr.onclick = function (e) {
+      var b = wsBtnFrom(e, 'data-preset'); if (!b) return;
+      WS.preset = b.getAttribute('data-preset'); WS.useCustom = false; wsRender();
+    };
+    var md = $('wsMode');
+    if (md) md.onclick = function (e) {
+      var b = wsBtnFrom(e, 'data-mode'); if (!b) return;
+      WS.customMode = b.getAttribute('data-mode'); WS.useCustom = true; wsRender();
+    };
+
+    W.STATS.forEach(function (st) {
+      var on = $('wsOn_' + st.key), min = $('wsMin_' + st.key);
+      if (on) on.onchange = function () {
+        WS.custom[st.key].on = !!on.checked;
+        if (WS.custom[st.key].on) WS.useCustom = true;
+        if (WS.custom[st.key].on && !wsCustomConds().length) WS.useCustom = false;
+        wsRender();
+      };
+      if (min) min.oninput = function () {
+        WS.custom[st.key].min = W.normalizeMin(min.value);
+        if (WS.custom[st.key].on) { WS.useCustom = true; wsRender(); }
+      };
+    });
+    var ex = $('wsExcludeDanger');
+    if (ex) ex.onchange = function () { WS.excludeDanger = !!ex.checked; wsRender(); };
+    var cp = $('wsCopy'); if (cp) cp.onclick = function () { wsCopyText(wsComputeRegex(), '복사 완료! 창고 검색창에 Ctrl+V 해보세요'); };
+
+    var rf = $('wsRuleFilter');
+    if (rf) rf.onclick = function (e) {
+      var b = wsBtnFrom(e, 'data-rfilter'); if (!b) return;
+      WS.ruleFilter = b.getAttribute('data-rfilter'); wsRenderRules(); wsSyncButtons();
+    };
+    var rl = $('wsRulesList');
+    if (rl) rl.onclick = function (e) {
+      var b = wsBtnFrom(e, 'data-rule-copy'); if (!b) return;
+      var id = +b.getAttribute('data-rule-copy');
+      var pat = W.buildRuleRegex(id, WS.grade, { excludeDanger: WS.excludeDanger });
+      wsCopyText(pat, '#' + id + ' 규칙 정규식 복사 완료 (' + pat.length + '자)');
+    };
+
+    var an = $('wsAnalyze'); if (an) an.onclick = wsRenderResults;
+    var clr = $('wsClear'); if (clr) clr.onclick = function () {
+      var ta = $('wsPaste'); if (ta) ta.value = '';
+      wsRenderResults();
+      try { if (ta && ta.focus) ta.focus(); } catch (e) {}
+    };
+    var paste = $('wsPaste');
+    if (paste) paste.oninput = function () {
+      if (wsAnalyzeTimer) clearTimeout(wsAnalyzeTimer);
+      wsAnalyzeTimer = setTimeout(wsRenderResults, 200);
+    };
+    document.querySelectorAll('.wsExBtn').forEach(function (b) {
+      b.onclick = function () {
+        var idx = +b.getAttribute('data-example');
+        var exm = W.EXAMPLES[idx]; if (!exm) return;
+        var ta = $('wsPaste'); if (ta) ta.value = exm.text;
+        wsRenderResults();
+      };
+    });
+
+    wsRender(); wsRenderRules(); wsRenderResults();
+    try { if (typeof location !== 'undefined' && /waystone/.test(location.hash || '')) wsShow('waystone'); } catch (e) {}
+  }
+
   function bind() {
     bindCollect();
+    bindWaystone();
     var search = $('search');
     if (search) {
       search.oninput = searchNow;
@@ -1461,6 +1785,7 @@
     applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
     chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
     loadHoldings: loadHoldings, renderHoldings: renderHoldings, manualRefresh: manualRefresh,
+    bindWaystone: bindWaystone, wsShow: wsShow, wsRender: wsRender, wsRenderResults: wsRenderResults,
     collectNow: collectNow, collectConfig: collectConfig, saveCollectConfig: saveCollectConfig,
     clearCollectConfig: clearCollectConfig, collectCooldownLeft: collectCooldownLeft,
     openCollectModal: openCollectModal, closeCollectModal: closeCollectModal, bindCollect: bindCollect,

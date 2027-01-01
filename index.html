@@ -30,6 +30,10 @@
 </header>
 
 <main>
+<nav id="topTabs" class="topTabs" role="tablist" aria-label="기능 선택">
+ <button id="tabMarket" type="button" role="tab" aria-selected="true" class="on">📈 시세·랭킹</button>
+ <button id="tabWaystone" type="button" role="tab" aria-selected="false">🗺️ 경로석</button>
+</nav>
 <section id="chartPanel" class="panel">
  <div class="row" id="catRow">
   <span class="rlab">카테고리</span>
@@ -134,6 +138,101 @@
 
  <div id="holdingsWrap" class="holdingsWrap off" aria-label="보유 종목"></div>
 </section>
+
+<section id="waystonePanel" class="panel wsPanel" hidden aria-label="🗺️ 경로석 가치 감별">
+ <h3>🗺️ 경로석 가치 감별 <span class="sub">창고 검색 정규식 생성기 + 내 경로석 가치 판별기</span></h3>
+
+ <div class="wsCard">
+  <h4 class="wsH">1) 창고 검색 정규식 생성기</h4>
+  <div class="row">
+   <span class="rlab">등급</span>
+   <div class="btnGroup" id="wsGrade" role="group" aria-label="경로석 등급">
+    <button type="button" data-grade="15+16" class="on">15+16등급</button>
+    <button type="button" data-grade="15">15등급</button>
+    <button type="button" data-grade="16">16등급</button>
+    <button type="button" data-grade="all">전체</button>
+   </div>
+  </div>
+  <div class="row">
+   <span class="rlab">가치 프리셋</span>
+   <div class="btnGroup" id="wsPresets" role="group" aria-label="가치 프리셋">
+    <button type="button" data-preset="1카+">1카+</button>
+    <button type="button" data-preset="3카+">3카+</button>
+    <button type="button" data-preset="4카+">4카+</button>
+    <button type="button" data-preset="5카+" class="on">5카+</button>
+    <button type="button" data-preset="10카+">10카+</button>
+    <button type="button" data-preset="20~30카+">20~30카+</button>
+    <button type="button" data-preset="50카+">50카+</button>
+    <button type="button" data-preset="100카+">100카+</button>
+   </div>
+  </div>
+  <div id="wsPresetNote" class="fineprint wsNote"></div>
+
+  <details id="wsCustomBox" class="wsDetails">
+   <summary>⚙ 커스텀 옵션 빌더 (5대 보상 직접 고르기)</summary>
+   <div class="wsCustomGrid" id="wsCustomGrid">
+    <label class="wsStatRow"><input type="checkbox" id="wsOn_efficiency" data-ws-stat="efficiency"> <span class="wsStatName">몬스터 효율</span> <input type="number" id="wsMin_efficiency" min="1" max="999" step="1" value="30" inputmode="numeric" aria-label="몬스터 효율 최소 퍼센트"> <span>% 이상</span></label>
+    <label class="wsStatRow"><input type="checkbox" id="wsOn_monsterRarity" data-ws-stat="monsterRarity"> <span class="wsStatName">몬스터 희귀도</span> <input type="number" id="wsMin_monsterRarity" min="1" max="999" step="1" value="50" inputmode="numeric" aria-label="몬스터 희귀도 최소 퍼센트"> <span>% 이상</span></label>
+    <label class="wsStatRow"><input type="checkbox" id="wsOn_itemRarity" data-ws-stat="itemRarity"> <span class="wsStatName">아이템 희귀도</span> <input type="number" id="wsMin_itemRarity" min="1" max="999" step="1" value="35" inputmode="numeric" aria-label="아이템 희귀도 최소 퍼센트"> <span>% 이상</span></label>
+    <label class="wsStatRow"><input type="checkbox" id="wsOn_waystoneChance" data-ws-stat="waystoneChance"> <span class="wsStatName">경로석 출현 확률</span> <input type="number" id="wsMin_waystoneChance" min="1" max="999" step="1" value="110" inputmode="numeric" aria-label="경로석 출현 확률 최소 퍼센트"> <span>% 이상</span></label>
+    <label class="wsStatRow"><input type="checkbox" id="wsOn_packSize" data-ws-stat="packSize"> <span class="wsStatName">무리 규모</span> <input type="number" id="wsMin_packSize" min="1" max="999" step="1" value="40" inputmode="numeric" aria-label="무리 규모 최소 퍼센트"> <span>% 이상</span></label>
+   </div>
+   <div class="row">
+    <span class="rlab">매칭 모드</span>
+    <div class="btnGroup" id="wsMode" role="group" aria-label="매칭 모드">
+     <button type="button" data-mode="and" class="on">모두 만족(AND)</button>
+     <button type="button" data-mode="any">핵심 중 조합(OR)</button>
+    </div>
+   </div>
+  </details>
+
+  <div class="row wsExcludeRow">
+   <label class="wsExclude"><input type="checkbox" id="wsExcludeDanger"> 위험 옵션 제외 <span class="muted">(최대 저항·관통·회복 감소·치명타·추가 투사체·저주 → <code>!용어</code> 부정 검색)</span></label>
+   <span class="wsWarnSmall">⚠️ 실제 인게임 창고 필터 테스트 권장</span>
+  </div>
+
+  <div class="wsOutRow">
+   <textarea id="wsRegexOut" class="wsOut" readonly rows="3" spellcheck="false" aria-label="생성된 창고 검색 정규식"></textarea>
+   <button id="wsCopy" type="button" class="wsCopyBtn">📋 복사</button>
+  </div>
+  <div id="wsRegexMeta" class="wsRegexMeta" aria-live="polite"></div>
+
+  <details id="wsRulesBox" class="wsDetails">
+   <summary>📊 실측 72개 가치 조건표 보기 (POE2WAY · 하한 P10 / 보통 P50 · 규칙별 정규식 복사)</summary>
+   <div class="row wsRuleFilter">
+    <span class="rlab">필터</span>
+    <div class="btnGroup" id="wsRuleFilter" role="group" aria-label="실측 규칙 필터">
+     <button type="button" data-rfilter="all" class="on">전체</button>
+     <button type="button" data-rfilter="p10_10">하한 10카+</button>
+     <button type="button" data-rfilter="p50_40">보통 40카+</button>
+     <button type="button" data-rfilter="conds2">2옵션</button>
+     <button type="button" data-rfilter="conds3">3옵션+</button>
+    </div>
+    <span id="wsRuleCount" class="muted"></span>
+   </div>
+   <div id="wsRulesList" class="wsRulesList"></div>
+  </details>
+ </div>
+
+ <div class="wsCard">
+  <h4 class="wsH">2) 내 경로석 가치 판별기 <span class="sub">Ctrl+C · Ctrl+Alt+C 복사본 붙여넣기</span></h4>
+  <textarea id="wsPaste" class="wsPaste" rows="8" spellcheck="false" placeholder="인게임에서 경로석을 Ctrl+C(또는 Ctrl+Alt+C)로 복사해 여기에 붙여넣으세요.&#10;여러 장을 한 번에 붙여넣어도 '아이템 종류: 경로석' 기준으로 자동으로 나눠 판별합니다."></textarea>
+  <div class="row">
+   <button id="wsAnalyze" type="button" class="wsPrimary">🔎 판별</button>
+   <span class="rsep"></span>
+   <span class="rlab">빠른 예시</span>
+   <button type="button" class="wsExBtn" data-example="0">망가진 나침반</button>
+   <button type="button" class="wsExBtn" data-example="1">몽환의 궤적</button>
+   <button type="button" class="wsExBtn" data-example="2">신비한 진전</button>
+   <span class="rsep"></span>
+   <button id="wsClear" type="button">지우기</button>
+  </div>
+  <div id="wsResults" class="wsResults" aria-live="polite"></div>
+  <p class="fineprint">※ 이 판별기는 POE2WAY 실측 조건표(하한 = 매물 상위 90% 이상 “~카부터”, 보통 = 중앙값 P50)에 붙여넣은 옵션 수치를 대조한 <b>추정치</b>입니다. 실시간 거래소 최저가 API가 아니므로 실제 시세와 다를 수 있고, 위험·주의 옵션은 빌드별로 체감이 크게 다릅니다. 판별기 판정은 실측 조건표 기준이며, 위 프리셋의 10~100카+ 구간은 외삽 추정입니다.</p>
+ </div>
+
+ <div id="wsToast" class="wsToast" role="status" aria-live="polite"></div>
+</section>
 </main>
 
 <footer>
@@ -161,6 +260,7 @@
 </div>
 
 <script src="ranking.js"></script>
+<script src="waystone.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
