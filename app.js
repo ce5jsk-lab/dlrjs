@@ -1317,7 +1317,7 @@
     }
     var p = W.getPreset(WS.preset);
     if (!p) return '';
-    var badge = p.measured ? ('실측 기반' + (p.source === '실측' ? '' : '')) : '추정 · 거래소 표본으로 지속 보정 예정';
+    var badge = (p.source === '실측') ? '실측 원문' : (p.measured ? '실측 기반' : '추정 · 거래소 표본으로 지속 보정 예정');
     return badge + ' — ' + p.note;
   }
 
@@ -1415,7 +1415,7 @@
         '<div class="wsRuleMain"><span class="wsRuleId">#' + r.id + '</span>' +
         '<span class="wsRuleText">' + esc(r.text) + '</span> ' +
         '<span class="wsRuleShort">' + esc(r.short) + '</span></div>' +
-        '<div class="wsRuleSide"><span class="wsFrom" title="하한(매출 상위 90% 이상) ~카부터">하한 ' + r.p10 + '카부터</span>' +
+        '<div class="wsRuleSide"><span class="wsFrom" title="하한(매물 상위 90% 이상) ~카부터">하한 ' + r.p10 + '카부터</span>' +
         '<span class="wsTyp" title="보통(중앙값 P50)">보통 ' + r.p50 + '카</span>' +
         '<button type="button" class="wsRuleCopy" data-rule-copy="' + r.id + '" title="이 규칙의 창고 검색 정규식을 복사">📋 복사</button></div></div>';
     });
