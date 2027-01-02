@@ -96,6 +96,7 @@
  <div class="row">
   <label><input type="checkbox" id="rkBoth" checked> DIV·CH 동반 상승만 (인플레 착시 제거)</label>
   <label><input type="checkbox" id="rPull"> 눌림목만 (-7~-35%)</label>
+  <label title="CH 평균가 0.3카 이상 · 시간당 거래량 환산 CH 500 이상·DIV 40 이상만 남깁니다. 랭킹 데이터에는 직전 1시간 거래량이 없어 기간 일평균 거래량을 24로 나눈 시간당 환산값으로 비교합니다."><input type="checkbox" id="rkScalp"> ⚡ 스캘핑 필터 (CH≥500·DIV≥40·≥0.3카)</label>
   <span class="rsep"></span>
   <span class="rlab">72h 눌림 기준</span>
   <div class="btnGroup" role="group" aria-label="72시간 눌림 기준 통화">
@@ -106,7 +107,8 @@
  <div class="row mobileOnly">
   <span class="rlab">정렬</span>
   <select id="sortSel" aria-label="정렬 기준">
-   <option value="score">점수 (우상향)</option>
+   <option value="gapPct">CH→DIV 괴리 (%)</option>
+   <option value="goldEff">1만G당 효율 (카)</option>
    <option value="div_chg">DIV 등락</option>
    <option value="ch_chg">CH 등락</option>
    <option value="r2">꾸준함 R²</option>
@@ -131,7 +133,8 @@
    <th class="num" data-sort="r2">꾸준함 R²</th><th class="num" data-sort="mdd">최대낙폭 MDD</th>
    <th class="num" data-sort="pb72" id="pbTh" title="최근 72시간 고점 대비 현재가 위치 (클릭 시 깊게 눌린 순)">72h 눌림 (DIV)</th>
    <th class="num" data-sort="vol">일거래량(DIV)</th><th class="num" data-sort="fee" title="거래소 골드 수수료 (클릭: 높은 순 ↔ 낮은 순)">수수료(골드)</th>
-   <th class="num" data-sort="score">점수</th>
+   <th class="num" data-sort="gapPct" id="gapTh" title="CH→DIV 괴리(%) = (현재 DIV × 1D→CH 환율 − 현재 CH) ÷ 현재 CH × 100 · 클릭: 높은 순 ↔ 낮은 순">CH→DIV 괴리</th>
+   <th class="num" data-sort="goldEff" id="goldEffTh" title="1만G당 효율 = 개당 차익(CH) ÷ 골드 수수료 × 10,000 · 클릭: 높은 순 ↔ 낮은 순">1만G당</th>
   </tr></thead>
   <tbody></tbody>
  </table>
@@ -139,7 +142,7 @@
 
  <div id="cardList" class="mobileOnly" aria-label="랭킹 카드"></div>
 
- <div id="rankNote">점수 = min(DIV 등락률, 500%) × R²(로그가 선형회귀 결정계수: 우상향이 얼마나 곧은지) × 보유계수(1 − |MDD|/100, 최소 0.2). 기울기가 0 이하이거나 DIV 등락률이 0 이하면 0점. 시작·끝 가격은 각 3개 관측의 중위값으로 이상치를 완화하고, 기간 내 최소 관측 수(24시간 12·3일 30·7일 60·보관 전체 96개)를 못 채운 품목은 뺍니다. 72h 눌림 = 최근 72시간 <span id="pbNote">DIV</span> 고점 대비 현재가 (0%면 고점, -7~-35%가 눌림목 구간, 머리글 클릭 시 깊게 눌린 순, 셀 아래 작은 글씨는 다른 통화 기준 값). 현재 EX = 현재 DIV ÷ 엑잘티드 오브의 마지막 DIV 시세(같은 랭킹 파일의 엑잘티드 오브 행 기준 1D→EX 환산, DIV 시세가 없는 품목은 CH 시세로 환산). 현재 DIV·현재 CH·현재 EX·수수료(골드)는 머리글을 다시 누르면 오름차순(▲)/내림차순(▼)이 바뀌고, 값이 없는 품목(—)은 어느 방향에서도 맨 아래에 표시됩니다.<br>※ 데이터는 왜 오르는지(패치·유행·너프)는 모르니, 상위 후보만 차트·호가창으로 직접 확인하세요. 전체 랭킹에서는 기준 화폐(DIV/CH) 제외. 카테고리 탭은 조건 없이 해당 카테고리 품목을 전량 표시합니다(관측 부족·CH 전용은 —, 정렬 시 하단). 행 클릭 = 보던 차트 기간 그대로 두고 종목만 변경 · Alt+클릭 = 비교 추가.<br>※ 이 사이트는 최근 14일(336시간) 구간을 굴러가며 보관합니다. '보관 전체'는 그 14일 구간을 뜻합니다.</div>
+ <div id="rankNote"><b>CH→DIV 괴리(%)</b> = (현재 DIV × 1D→CH 환율 − 현재 CH) ÷ 현재 CH × 100. CH로 사서 DIV로 바꿀 때(또는 반대)의 시세 차이를 %로 나타낸 값이고, 셀 아래 작은 글씨는 개당 차익(CH)입니다. 옆 칸 <b>1만G당</b> = 개당 차익(CH) ÷ 골드 수수료 × 10,000 (수수료 미확인은 —). 두 머리글 모두 누를 때마다 오름차순(▲)/내림차순(▼)이 바뀌고, 값이 없는 품목(—)은 어느 방향에서도 맨 아래에 표시됩니다. <b>⚡ 스캘핑 필터</b>를 켜면 CH 평균가 0.3카 이상 · 시간당 거래량 환산 CH 500 이상 · DIV 40 이상만 남깁니다(랭킹 데이터에는 직전 1시간 거래량이 없어 기간 일평균 거래량 ÷ 24로 환산해 비교). 기본 목록 조건은 기간 안에 DIV·CH가 동반 상승하고 일 거래량 기준을 넘는 품목이며, 시작·끝 가격은 각 3개 관측의 중위값으로 이상치를 완화하고, 기간 내 최소 관측 수(24시간 12·3일 30·7일 60·보관 전체 96개)를 못 채운 품목은 뺍니다(우상향 점수는 정렬 동점 처리에만 쓰입니다). 72h 눌림 = 최근 72시간 <span id="pbNote">DIV</span> 고점 대비 현재가 (0%면 고점, -7~-35%가 눌림목 구간, 머리글 클릭 시 깊게 눌린 순, 셀 아래 작은 글씨는 다른 통화 기준 값). 현재 EX = 현재 DIV ÷ 엑잘티드 오브의 마지막 DIV 시세(같은 랭킹 파일의 엑잘티드 오브 행 기준 1D→EX 환산, DIV 시세가 없는 품목은 CH 시세로 환산). 현재 DIV·현재 CH·현재 EX·수수료(골드)·CH→DIV 괴리·1만G당은 머리글을 다시 누르면 오름차순(▲)/내림차순(▼)이 바뀌고, 값이 없는 품목(—)은 어느 방향에서도 맨 아래에 표시됩니다.<br>※ 데이터는 왜 오르는지(패치·유행·너프)는 모르니, 상위 후보만 차트·호가창으로 직접 확인하세요. 전체 랭킹에서는 기준 화폐(DIV/CH) 제외. 카테고리 탭은 조건 없이 해당 카테고리 품목을 전량 표시합니다(관측 부족·CH 전용은 —, 정렬 시 하단). 행 클릭 = 보던 차트 기간 그대로 두고 종목만 변경 · Alt+클릭 = 비교 추가.<br>※ 이 사이트는 최근 14일(336시간) 구간을 굴러가며 보관합니다. '보관 전체'는 그 14일 구간을 뜻합니다.</div>
  </div><!-- /rankBody -->
 
  <div id="holdingsWrap" class="holdingsWrap off" aria-label="보유 종목"></div>

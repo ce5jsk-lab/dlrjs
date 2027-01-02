@@ -7,9 +7,13 @@
   'use strict';
 
   var RANK_SORTS = ['score', 'div_chg', 'ch_chg', 'r2', 'mdd', 'pb72', 'vol',
-                    'lastEx', 'lastDiv', 'lastCh', 'fee'];
+                    'lastEx', 'lastDiv', 'lastCh', 'fee', 'gapPct', 'goldEff'];
   /* 오름차순(▲)/내림차순(▼) 토글을 지원하는 컬럼. 나머지는 기존처럼 고정 방향(점수 등 내림, pb72만 오름). */
-  var TOGGLE_SORTS = ['lastEx', 'lastDiv', 'lastCh', 'fee'];
+  var TOGGLE_SORTS = ['lastEx', 'lastDiv', 'lastCh', 'fee', 'gapPct', 'goldEff'];
+  /* ⚡ 스캘핑 필터 기준 — CH 평균가 ≥ 0.3 CH, 시간당 거래량 환산 CH ≥ 500·DIV ≥ 40.
+   * data/ranking/*.json 에는 직전 1시간 거래량이 없어, 기간 일평균 거래량(volChPerDay·volDPerDay)을
+   * 24로 나눈 시간당 환산값과 비교한다(임계값 = 시간당 기준 × 24). */
+  var SCALP = { minCh: 0.3, minVolChPerHour: 500, minVolDPerHour: 40 };
   /* 엑잘티드 오브(Exalted Orb) — 1 EX의 DIV/CH 시세(마지막 관측값)를 이 행에서 읽어 현재 EX를 환산한다. */
   var EX_SID = 'CurrencyAddModToRare';
 
@@ -23,6 +27,29 @@
     if (d != null && d > 0 && exDiv != null && exDiv > 0) return d / exDiv;
     if (c != null && c > 0 && exCh != null && exCh > 0) return c / exCh;
     return null;
+  }
+
+  /* CH→DIV 괴리: DIV 시세를 현재 1D→CH 환율로 CH로 환산한 값과 CH 시세의 차이.
+   *   divInCh = lastDiv × rateCh, gapCh = divInCh − lastCh, gapPct = gapCh ÷ lastCh × 100
+   * lastDiv·lastCh·rateCh 중 하나라도 없거나 0 이하·NaN이면 null (정렬 시 항상 맨 아래). */
+  function chDivGap(lastDiv, lastCh, rateCh) {
+    var d = toNum(lastDiv), c = toNum(lastCh), r = toNum(rateCh);
+    if (d == null || c == null || r == null || d <= 0 || c <= 0 || r <= 0) return null;
+    var divInCh = d * r;
+    var gapCh = divInCh - c;
+    return { divInCh: divInCh, gapCh: gapCh, gapPct: (gapCh / c) * 100 };
+  }
+  /* 1만 골드당 효율(CH): 개당 차익(CH) ÷ 골드 수수료 × 10,000. 수수료가 없거나 0 이하이면 null. */
+  function goldEff(gapCh, fee) {
+    var g = toNum(gapCh), f = toNum(fee);
+    if (g == null || f == null || f <= 0) return null;
+    return (g / Math.max(f, 1)) * 10000;
+  }
+  /* ⚡ 스캘핑 필터: CH 평균가 ≥ 0.3 CH · 시간당 환산 거래량 CH ≥ 500 · DIV ≥ 40. 값이 없으면 통과하지 못한다. */
+  function scalpPass(lastCh, volDPerDay, volChPerDay) {
+    var c = toNum(lastCh), vd = toNum(volDPerDay), vc = toNum(volChPerDay);
+    if (c == null || vd == null || vc == null) return false;
+    return c >= SCALP.minCh && vd >= SCALP.minVolDPerHour * 24 && vc >= SCALP.minVolChPerHour * 24;
   }
 
   function normDays(d) {
@@ -54,6 +81,12 @@
     var bothUp = flag(p.bothUp != null ? p.bothUp : 1);
     var pullback = flag(p.pullback != null ? p.pullback : 0);
     var showAll = flag(p.showAll != null ? p.showAll : 0);
+    var scalp = flag(p.scalp != null ? p.scalp : 0);
+    // CH→DIV 괴리 환산에 쓰는 1D→CH 환율: 요청값 → 랭킹 파일 → ctx(meta.json) 순으로 찾는다.
+    var rateCh = toNum(p.rateCh);
+    if (rateCh == null && file) rateCh = toNum(file.rateCh);
+    if (rateCh == null && ctx) rateCh = toNum(ctx.rateCh);
+    if (rateCh != null && rateCh <= 0) rateCh = null;
     var pbBase = String(p.pbBase || 'div').trim().toLowerCase() === 'ch' ? 'ch' : 'div';
     var cat = normCat(p.cat);
     var sort = RANK_SORTS.indexOf(p.sort) >= 0 ? p.sort : 'score';
@@ -66,7 +99,7 @@
     var out = {
       days: days, minVolD: minVolD, bothUp: !!bothUp, pullback: !!pullback,
       pbBase: pbBase.toUpperCase(), cat: cat, sort: sort, dir: 'desc', limit: limit,
-      showAll: !!showAll, catTotal: 0, windowStart: null, windowEnd: null,
+      showAll: !!showAll, scalp: !!scalp, rateCh: rateCh, catTotal: 0, windowStart: null, windowEnd: null,
       totalCandidates: 0, matched: 0, minPts: 0, spanDays: 0,
       totalRows: (file && file.totalRows) || 0, items: []
     };
@@ -108,6 +141,7 @@
         var pb72 = pbBase === 'ch' ? pb72Ch : pb72Div;
         var peak72 = pbBase === 'ch' ? r[13] : r[12];
         if (minVolD > 0 && (!hasD || rawVolD < minVolD)) continue;
+        if (scalp && !scalpPass(r[9], r[14], r[15] != null ? r[15] : r[22])) continue;
         if (bothUp && !(rawDivChg != null && rawDivChg > 0 && rawChChg != null && rawChChg > 0)) continue;
         if (pullback && (pb72 == null || pb72 < -35.0 || pb72 > -7.0)) continue;
         rows.push({
@@ -134,6 +168,7 @@
         out.totalCandidates++;
         var chChgRaw = (ptsCh >= minPts) ? rChChg : null;
         if (rVolD < minVolD) continue;
+        if (scalp && !scalpPass(r[9], r[14], r[15] != null ? r[15] : r[22])) continue;
         if (rDivChg <= 0) continue;
         if (bothUp && !(chChgRaw != null && chChgRaw > 0)) continue;
         var pbD = r[10], pbC = r[11];
@@ -154,6 +189,15 @@
     }
     out.matched = rows.length;
 
+    // CH→DIV 괴리(%)·개당 차익(CH)·1만G당 효율을 모든 행에 붙인다(값 없음은 null).
+    for (i = 0; i < rows.length; i++) {
+      var g = chDivGap(rows[i].lastDiv, rows[i].lastCh, rateCh);
+      rows[i].divInCh = g ? g.divInCh : null;
+      rows[i].gapCh = g ? g.gapCh : null;
+      rows[i].gapPct = g ? g.gapPct : null;
+      rows[i].goldEff = g ? goldEff(g.gapCh, rows[i].fee) : null;
+    }
+
     // index for stable tie-break (same as Python's stable sort on the generation order)
     for (i = 0; i < rows.length; i++) rows[i]._i = i;
     var BIG = -1e18;
@@ -171,8 +215,10 @@
     else if (sort === 'lastCh') valFn = function (r) { return r.lastCh; };
     else if (sort === 'lastEx') valFn = function (r) { return r.lastEx; };
     else if (sort === 'fee') valFn = function (r) { return r.fee; };
+    else if (sort === 'gapPct') valFn = function (r) { return r.gapPct; };
+    else if (sort === 'goldEff') valFn = function (r) { return r.goldEff; };
     if (valFn) {
-      // 현재 DIV·현재 CH·현재 EX·수수료: 방향 토글(▲ 오름차순 / ▼ 내림차순).
+      // 현재 DIV·현재 CH·현재 EX·수수료·CH→DIV 괴리·1만G당 효율: 방향 토글(▲ 오름차순 / ▼ 내림차순).
       // null·undefined·NaN·값 없음은 방향과 무관하게 항상 맨 아래.
       if (sortDir === 'asc') {
         rev = false;
@@ -247,6 +293,10 @@
   root.RankCore = {
     RANK_SORTS: RANK_SORTS,
     TOGGLE_SORTS: TOGGLE_SORTS,
+    SCALP: SCALP,
+    chDivGap: chDivGap,
+    goldEff: goldEff,
+    scalpPass: scalpPass,
     normDays: normDays,
     applyRanking: applyRanking,
     defaultsAll: defaultsAll,

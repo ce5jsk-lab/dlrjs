@@ -2,9 +2,10 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(지도 특성 추천 + 정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v9으로 올라갔는지(이전 v8·v7·v6·v5·v4·v3·v2 삭제)
+- sw.js 캐시 버전이 v10으로 올라갔는지(이전 v9·v8·v7·v6·v5·v4·v3·v2 삭제)
 - poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json) 구조와 앱 연동(map_mods.json fetch·mgDict·사전 매칭 렌더)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
+- 랭킹 테이블의 점수 컬럼이 CH→DIV 괴리(%)·1만G당 효율로 교체되고 ⚡ 스캘핑 필터가 붙었는지
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
 실행: python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -70,11 +71,11 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v9(self):
+    def test_sw_cache_version_bumped_to_v10(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v9", sw)
-        self.assertIn("dlrjs-data-v9", sw)
-        for old in ("v8", "v7", "v6", "v5", "v4", "v3", "v2"):
+        self.assertIn("dlrjs-shell-v10", sw)
+        self.assertIn("dlrjs-data-v10", sw)
+        for old in ("v9", "v8", "v7", "v6", "v5", "v4", "v3", "v2"):
             self.assertNotIn("dlrjs-shell-" + old, sw)
             self.assertNotIn("dlrjs-data-" + old, sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
@@ -95,27 +96,40 @@ class StaticAssetsTest(unittest.TestCase):
         self.assertLess(i_div, i_ch)
         self.assertLess(i_ch, i_ex)
         self.assertIn("현재 EX", html)
-        # 기존 정렬 헤더 유지
-        for key in ["div_chg", "ch_chg", "r2", "mdd", "pb72", "vol", "score"]:
+        # 기존 정렬 헤더 유지 + 점수 헤더는 CH→DIV 괴리·1만G당으로 교체
+        for key in ["div_chg", "ch_chg", "r2", "mdd", "pb72", "vol", "gapPct", "goldEff"]:
             self.assertIn('data-sort="%s"' % key, html)
-        # 모바일 정렬 드롭다운에도 새 기준 + 방향 토글 버튼
-        for key in ["lastEx", "lastDiv", "lastCh", "fee"]:
+        self.assertNotIn('data-sort="score"', html)
+        self.assertIn("CH→DIV 괴리", html)
+        self.assertIn("1만G당", html)
+        # 모바일 정렬 드롭다운에도 새 기준 + 방향 토글 버튼 (점수 옵션은 제거)
+        for key in ["lastEx", "lastDiv", "lastCh", "fee", "gapPct", "goldEff"]:
             self.assertIn('<option value="%s">' % key, html)
+        self.assertNotIn('<option value="score">', html)
         self.assertIn('id="sortDir"', html)
+        # ⚡ 스캘핑 필터 체크박스 (기본 해제 = 전체 표시)
+        self.assertRegex(html, r'<input type="checkbox" id="rkScalp">')
+        self.assertIn("스캘핑 필터", html)
+        self.assertNotIn('id="rkScalp" checked', html)
         # 화살표(▲/▼) 방향 표시: 활성 헤더의 data-dir로 전환
         css = read("style.css")
         self.assertIn('#rankTable th.active::after', css)
         self.assertIn('#rankTable th.active[data-dir="asc"]::after', css)
-        # ranking.js: 양방향 정렬 대상과 EX 환산 기준
+        # ranking.js: 양방향 정렬 대상과 EX 환산 기준 + CH→DIV 괴리/1만G당 순수 함수
         js = read("ranking.js")
         for needle in ["TOGGLE_SORTS", "'lastEx'", "'lastDiv'", "'lastCh'", "'fee'",
-                       "CurrencyAddModToRare", "exPrice"]:
+                       "CurrencyAddModToRare", "exPrice", "'gapPct'", "'goldEff'",
+                       "function chDivGap", "function goldEff", "function scalpPass"]:
             self.assertIn(needle, js, "ranking.js 에 %s 가 있어야 한다" % needle)
-        # app.js: 방향 상태를 applyRanking에 넘기고, EX 셀을 렌더링
+        # app.js: 방향 상태를 applyRanking에 넘기고, EX 셀을 렌더링 + 괴리/1만G/스캘핑 필터
         app = read("app.js")
-        for needle in ["dir: rk.dir", "fmtEx", "it.lastEx", "syncSortDirBtn", "dataset.dir"]:
+        for needle in ["dir: rk.dir", "fmtEx", "it.lastEx", "syncSortDirBtn", "dataset.dir",
+                       "it.gapPct", "it.goldEff", "rkScalp", "scalp: rk.scalp", "rateCh: META"]:
             self.assertIn(needle, app, "app.js 에 %s 가 있어야 한다" % needle)
         self.assertNotIn('colspan="12"', app)
+        self.assertIn('colspan="14"', app)
+        # 기본 정렬은 CH→DIV 괴리 (점수 정렬은 화면에서 사라짐)
+        self.assertIn("sort: 'gapPct'", app)
 
     def test_waystone_tab_assets(self):
         html = read("index.html")

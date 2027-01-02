@@ -14,7 +14,7 @@
   var currentHits = [], activeIdx = -1;
   var rankData = null, geom = null;
   var range = { from: 0, to: 9999999999 };
-  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'score', dir: 'desc', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0 };
+  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'gapPct', dir: 'desc', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0, scalp: 0 };
   var readoutTimer = null;
 
   // ------------------------------------------------------------ holdings state
@@ -68,9 +68,9 @@
     if (a >= 0.01) return numFmt(v, 4);
     return (+v).toPrecision(3);
   }
-  /* 현재 DIV·현재 CH·현재 EX·수수료: 오름차순/내림차순 토글 대상 (ranking.js의 TOGGLE_SORTS와 동일). */
+  /* 현재 DIV·현재 CH·현재 EX·수수료·CH→DIV 괴리·1만G당 효율: 오름차순/내림차순 토글 대상 (ranking.js의 TOGGLE_SORTS와 동일). */
   function isToggleSort(k) {
-    var ts = (typeof RankCore !== 'undefined' && RankCore.TOGGLE_SORTS) || ['lastEx', 'lastDiv', 'lastCh', 'fee'];
+    var ts = (typeof RankCore !== 'undefined' && RankCore.TOGGLE_SORTS) || ['lastEx', 'lastDiv', 'lastCh', 'fee', 'gapPct', 'goldEff'];
     return ts.indexOf(k) >= 0;
   }
   function syncSortDirBtn() {
@@ -327,6 +327,7 @@
     });
     var b = $('rkBoth'); if (b) b.checked = !!rk.bothUp;
     var p = $('rPull'); if (p) p.checked = !!rk.pullback;
+    var sc = $('rkScalp'); if (sc) sc.checked = !!rk.scalp;
     document.querySelectorAll('[data-pbbase]').forEach(function (x) {
       x.classList.toggle('on', x.dataset.pbbase === rk.pbBase);
     });
@@ -945,9 +946,16 @@
     $('pbTh').textContent = '72h 눌림 (' + bb + ')';
     $('pbTh').title = '최근 72시간 ' + bb + ' 고점 대비 현재가 위치 (클릭 시 깊게 눌린 순)';
     $('pbNote').textContent = bb;
+    var rateCh = (d.rateCh != null && isFinite(+d.rateCh)) ? +d.rateCh : null;
+    var rateTxt = rateCh != null ? fmt(rateCh, 2) : '—';
+    var gTh = $('gapTh');
+    if (gTh) gTh.title = 'CH→DIV 괴리(%) = (현재 DIV × 1D→CH 환율 − 현재 CH) ÷ 현재 CH × 100 · 현재 환율 1D→CH ' + rateTxt + ' · 클릭: 높은 순 ▼ ↔ 낮은 순 ▲';
+    var eTh = $('goldEffTh');
+    if (eTh) eTh.title = '1만G당 효율 = 개당 차익(CH) ÷ 골드 수수료 × 10,000 · 개당 차익 = 현재 DIV × 환율 − 현재 CH · 클릭: 높은 순 ▼ ↔ 낮은 순 ▲';
     var fmtT = function (ts) { return ts == null ? '—' : kstHM(ts); };
     var shown = (d.items || []).length;
-    var tail = (d.pullback ? ' · 눌림목 -7~-35%만 (' + bb + ')' : '') + ' · 72h 기준 ' + bb + ' · ' +
+    var tail = (d.pullback ? ' · 눌림목 -7~-35%만 (' + bb + ')' : '') + ' · 72h 기준 ' + bb +
+      (d.scalp ? ' · ⚡ 스캘핑 필터 ON(시간당 환산 CH≥500·DIV≥40·CH가≥0.3) · 1D→CH ' + rateTxt : '') + ' · ' +
       fmtT(d.windowStart) + ' ~ ' + fmtT(d.windowEnd) + ' · ' + d.elapsedMs + 'ms';
     if (d.cat) {
       var total = (d.catTotal != null) ? d.catTotal : (d.showAll ? d.matched : d.totalCandidates);
@@ -959,8 +967,8 @@
     var tb = $('rankTable').querySelector('tbody');
     var cl = $('cardList');
     if (!d.items || !d.items.length) {
-      tb.innerHTML = '<tr><td colspan="13" class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</td></tr>';
-      if (cl) cl.innerHTML = '<div class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\' 체크를 풀어 보세요.</div>';
+      tb.innerHTML = '<tr><td colspan="14" class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\'·\'⚡ 스캘핑 필터\' 체크를 풀어 보세요.</td></tr>';
+      if (cl) cl.innerHTML = '<div class="rk-empty">조건에 맞는 후보가 없습니다. — 거래량 기준을 낮추거나 \'DIV·CH 동반 상승만\'·\'눌림목만\'·\'⚡ 스캘핑 필터\' 체크를 풀어 보세요.</div>';
       return;
     }
     var ob = bb === 'DIV' ? 'CH' : 'DIV';
@@ -976,6 +984,18 @@
       var selCls = picked[0] === it.id ? ' class="picked"' : '';
       var held = holdOfSid(it.sid);
       var hb = held ? '<span class="holdBadge" title="' + esc((held.owner || '') + ' 보유 ' + (held.qty != null ? held.qty + '개' : '') + ' · ' + (held.buyNote || '')) + '">💼 보유</span>' : '';
+      // CH→DIV 괴리(%)·1만G당 효율: 양수는 초록, 음수는 빨강, 값 없음은 회색.
+      var gapPct = it.gapPct, gapCh = it.gapCh, gEff = it.goldEff;
+      var gapCls = gapPct == null ? 'muted' : (gapPct > 0 ? 'up' : (gapPct < 0 ? 'dn' : 'muted'));
+      var effCls = gEff == null ? 'muted' : (gEff > 0 ? 'up' : (gEff < 0 ? 'dn' : 'muted'));
+      var gapSub = gapCh == null ? '—' : ((gapCh > 0 ? '+' : '') + numFmt(gapCh, 2) + '카');
+      var feeTxt = it.fee != null ? (+it.fee).toLocaleString('ko-KR') + 'G' : '미확인';
+      var gapTitle = gapPct == null ? 'DIV·CH 시세 또는 환율이 없어 괴리를 계산할 수 없습니다'
+        : 'CH→DIV 괴리 ' + pct(gapPct, 2) + ' = (DIV ' + fmtP(it.lastDiv) + ' × ' + rateTxt + ' − CH ' + fmtP(it.lastCh) + ') ÷ CH ' + fmtP(it.lastCh) + ' × 100'
+          + ' · DIV 환산 ' + fmtP(it.divInCh) + ' CH − CH ' + fmtP(it.lastCh) + ' CH = ' + (gapCh > 0 ? '+' : '') + numFmt(gapCh, 4) + ' CH'
+          + ' · 1D→CH ' + rateTxt + ' · 수수료 ' + feeTxt;
+      var effTitle = gEff == null ? '수수료 정보가 없어 1만G당 효율을 계산할 수 없습니다'
+        : '1만G당 효율 ' + (gEff > 0 ? '+' : '') + (+gEff).toFixed(2) + '카 = 개당 차익 ' + (gapCh > 0 ? '+' : '') + numFmt(gapCh, 4) + ' CH ÷ 수수료 ' + feeTxt + ' × 10,000';
       rowsHtml.push('<tr' + selCls + ' data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
         '<td class="rk-no">' + (i + 1) + '</td>' +
         '<td><div class="ko">' + esc(it.ko) + hb + '</div><div class="en">' + esc(it.en) + '</div></td>' +
@@ -989,15 +1009,17 @@
         '<td class="' + pbcls + '" title="' + esc(pbTitle) + '"><div>' + pct(pb72) + '</div><div class="pb-alt">' + ob + ' ' + pct(pbOther) + '</div></td>' +
         '<td class="num">' + (it.volDPerDay == null ? '—' : Math.round(it.volDPerDay).toLocaleString('ko-KR')) + '</td>' +
         '<td class="num">' + (it.fee != null ? it.fee.toLocaleString('ko-KR') : '—') + '</td>' +
-        '<td class="num rk-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '</td></tr>');
+        '<td class="num rk-gap ' + gapCls + '" title="' + esc(gapTitle) + '"><div>' + pct(gapPct, 1) + '</div><div class="pb-alt">' + gapSub + '</div></td>' +
+        '<td class="num rk-gapeff ' + effCls + '" title="' + esc(effTitle) + '">' + (gEff == null ? '—' : (gEff > 0 ? '+' : '') + (+gEff).toFixed(1) + '카') + '</td></tr>');
       cardsHtml.push('<div class="card' + (picked[0] === it.id ? ' picked' : '') + '" role="button" tabindex="0" data-id="' + esc(it.id) + '" data-ko="' + esc(it.ko) + '">' +
         '<div class="c-top"><span class="c-rank">' + (i + 1) + '</span><span class="c-ko">' + esc(it.ko) + hb + '</span>' +
-        '<span class="c-score">' + (it.score == null ? '—' : (+it.score).toFixed(1)) + '점</span></div>' +
+        '<span class="c-score ' + gapCls + '" title="' + esc(gapTitle) + '">' + pct(gapPct, 1) + '</span></div>' +
         '<div class="c-mid"><span><span class="lbl">DIV</span>' + fmtP(it.lastDiv) + '</span>' +
         '<span><span class="lbl">CH</span>' + fmtP(it.lastCh) + '</span>' +
         '<span><span class="lbl">EX</span>' + fmtEx(it.lastEx) + '</span>' +
         '<span class="' + dcls + '"><span class="lbl">DIV</span>' + pct(it.divChg) + '</span>' +
-        '<span class="' + ccls + '"><span class="lbl">CH</span>' + pct(it.chChg) + '</span></div>' +
+        '<span class="' + ccls + '"><span class="lbl">CH</span>' + pct(it.chChg) + '</span>' +
+        '<span class="' + effCls + '" title="' + esc(effTitle) + '"><span class="lbl">1만G</span>' + (gEff == null ? '—' : (gEff > 0 ? '+' : '') + (+gEff).toFixed(1) + '카') + '</span></div>' +
         '<div class="c-bot"><span class="' + (sweet ? 'pb-sweet' : '') + '">72h 눌림 ' + bb + ' ' + pct(pb72) + '</span>' +
         '<span>거래량 ' + (it.volDPerDay == null ? '—' : Math.round(it.volDPerDay).toLocaleString('ko-KR')) + 'D/일</span>' +
         '<span class="c-en">' + esc(it.en) + '</span></div></div>');
@@ -1012,8 +1034,9 @@
     return getRankFile(rk.days).then(function (file) {
       rankData = RankCore.applyRanking(file, {
         days: rk.days, minVolD: rk.minVol, bothUp: rk.bothUp, pullback: rk.pullback,
-        pbBase: rk.pbBase, sort: rk.sort, dir: rk.dir, limit: rk.limit, cat: rk.cat, showAll: rk.showAll
-      }, { bySid: BYSID });
+        pbBase: rk.pbBase, sort: rk.sort, dir: rk.dir, limit: rk.limit, cat: rk.cat, showAll: rk.showAll,
+        scalp: rk.scalp, rateCh: META && META.rateCh
+      }, { bySid: BYSID, rateCh: META && META.rateCh });
       renderRanking(rankData);
       return rankData;
     }).catch(function (e) {
@@ -1876,6 +1899,7 @@
     });
     var both = $('rkBoth'); if (both) both.onchange = function () { rk.bothUp = both.checked ? 1 : 0; return loadRanking(); };
     var pull = $('rPull'); if (pull) pull.onchange = function () { rk.pullback = pull.checked ? 1 : 0; return loadRanking(); };
+    var scalp = $('rkScalp'); if (scalp) scalp.onchange = function () { rk.scalp = scalp.checked ? 1 : 0; return loadRanking(); };
     document.querySelectorAll('[data-pbbase]').forEach(function (b) {
       b.onclick = function () { rk.pbBase = b.dataset.pbbase; return loadRanking(); };
     });

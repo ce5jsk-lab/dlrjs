@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 require(path.join(__dirname, '..', 'ranking.js'));
-const { applyRanking, RANK_SORTS, TOGGLE_SORTS } = globalThis.RankCore;
+const { applyRanking, RANK_SORTS, TOGGLE_SORTS, SCALP, chDivGap, goldEff, scalpPass } = globalThis.RankCore;
 
 const EX_SID = 'CurrencyAddModToRare';
 
@@ -37,14 +37,14 @@ function mkRow(sid, o) {
   r[9] = o.lastCh !== undefined ? o.lastCh : null;
   r[10] = o.pb72Div !== undefined ? o.pb72Div : null;
   r[14] = o.volDPerDay !== undefined ? o.volDPerDay : 100;
-  r[15] = 100;
+  r[15] = o.volChPerDay !== undefined ? o.volChPerDay : 100;
   r[16] = o.score !== undefined ? o.score : null;
   r[17] = o.rawDivChg !== undefined ? o.rawDivChg : 1;
   r[18] = o.rawChChg !== undefined ? o.rawChChg : 1;
   r[19] = o.rawVolD !== undefined ? o.rawVolD : 100;
   r[20] = 100;
   r[21] = 1;
-  r[22] = 100;
+  r[22] = o.volChPerDayNorm !== undefined ? o.volChPerDayNorm : r[15];
   return r;
 }
 
@@ -193,4 +193,181 @@ test('전체 표시(showAll)가 아닌 기본 필터 경로에서도 lastEx가 �
   assert.equal(ex['D'], 30 / 0.05);
   assert.equal(ex['E'], null);
   assert.equal(res.dir, 'desc');
+});
+
+// ---------------------------------------------------------------- CH→DIV 괴리 · 1만G당 효율 · 스캘핑 필터
+const RATE_CH = 17.820923470190493;   // 2027-01-02 21:07 KST meta.json rateCh
+const near = (a, b, eps) => assert.ok(Math.abs(a - b) <= (eps || 1e-6), `${a} ≈ ${b}`);
+
+/* 괴리 테스트용 픽스처 — rateCh 17.82092347019
+ * FLUX : DIV 0.09331 × RATE = 1.66287 CH vs CH 1.074 → +54.82% / +0.5889 CH / fee 1500 → 1만G당 +3.93카
+ * POS  : DIV 0.5 × RATE = 8.91046 CH vs CH 8.386 → +6.25% / fee 1000
+ * NEG  : DIV 1 × RATE = 17.82092 CH vs CH 20 → -10.90% / fee 1000
+ * NOFEE: DIV 2 × RATE = 35.64185 CH vs CH 30 → +18.81% / fee 없음 → goldEff null
+ * NOCH : DIV 2, CH 없음 → gapPct null · goldEff null
+ */
+function gapFixture() {
+  const defs = [
+    { sid: 'FLUX', ko: '치직대는 유동체', en: 'Crackling Flux', fee: 1500, lastDiv: 0.09331, lastCh: 1.074, score: 0 },
+    { sid: 'POS', ko: '플러스', en: 'Pos', fee: 1000, lastDiv: 0.5, lastCh: 8.386, score: 1 },
+    { sid: 'NEG', ko: '마이너스', en: 'Neg', fee: 1000, lastDiv: 1, lastCh: 20, score: 2 },
+    { sid: 'NOFEE', ko: '수수료없음', en: 'NoFee', fee: null, lastDiv: 2, lastCh: 30, score: 3 },
+    { sid: 'NOCH', ko: 'CH없음', en: 'NoCh', fee: 100, lastDiv: 2, lastCh: null, score: 4 },
+  ];
+  const bySid = {};
+  const rows = defs.map((d) => {
+    bySid[d.sid] = { id: d.sid, sid: d.sid, ko: d.ko, en: d.en, fee: d.fee, cat: '화폐' };
+    return mkRow(d.sid, d);
+  });
+  const file = {
+    days: 7, windowStart: 0, windowEnd: 3600, minPts: 1, spanDays: 7, distinctHours: 10,
+    totalRows: rows.length, cols: COLS, rows: rows,
+  };
+  return { file: file, ctx: { bySid: bySid, rateCh: RATE_CH } };
+}
+
+function gapRun(sort, dir, opts) {
+  const fx = gapFixture();
+  const p = Object.assign({
+    days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div',
+    sort: sort, dir: dir, limit: 0, cat: '', showAll: 1,
+  }, opts || {});
+  return applyRanking(fx.file, p, fx.ctx);
+}
+
+test('gapPct · goldEff 가 RANK_SORTS·TOGGLE_SORTS에 등록돼 있고 순수 함수가 공개돼 있다', () => {
+  for (const k of ['gapPct', 'goldEff']) {
+    assert.ok(RANK_SORTS.includes(k), 'RANK_SORTS 에 ' + k);
+    assert.ok(TOGGLE_SORTS.includes(k), 'TOGGLE_SORTS 에 ' + k);
+  }
+  assert.equal(typeof chDivGap, 'function');
+  assert.equal(typeof goldEff, 'function');
+  assert.equal(typeof scalpPass, 'function');
+  assert.deepEqual(SCALP, { minCh: 0.3, minVolChPerHour: 500, minVolDPerHour: 40 });
+});
+
+test('chDivGap(): 치직대는 유동체 수치 — DIV 0.09331 × 17.8209 vs CH 1.074 → +54.8%', () => {
+  const g = chDivGap(0.09331, 1.074, RATE_CH);
+  near(g.divInCh, 0.09331 * RATE_CH, 1e-9);
+  near(g.gapCh, 0.09331 * RATE_CH - 1.074, 1e-9);
+  near(g.gapPct, 54.82, 0.05);
+  // 실제 랭킹 파일 값 그대로: lastDiv 0.09331 · lastCh 1.074 · rateCh 17.820923470190493
+  near(g.gapPct, ((0.09331 * RATE_CH - 1.074) / 1.074) * 100, 1e-9);
+  // 음수 괴리: DIV 환산이 CH 보다 낮으면 음수
+  const neg = chDivGap(1, 20, RATE_CH);
+  near(neg.gapCh, RATE_CH - 20, 1e-9);
+  near(neg.gapPct, ((RATE_CH - 20) / 20) * 100, 1e-9);
+  assert.ok(neg.gapPct < 0);
+});
+
+test('chDivGap(): 값 없음(null·0·NaN·음수)·환율 없음은 null', () => {
+  for (const args of [[null, 1, RATE_CH], [1, null, RATE_CH], [0, 1, RATE_CH], [1, 0, RATE_CH],
+    [NaN, 1, RATE_CH], [1, NaN, RATE_CH], [1, 1, null], [1, 1, 0], [-1, 1, RATE_CH], [1, 1, NaN]]) {
+    assert.equal(chDivGap(args[0], args[1], args[2]), null, JSON.stringify(args));
+  }
+});
+
+test('goldEff(): 개당 차익(CH) ÷ 수수료 × 10,000 · 수수료 없으면 null', () => {
+  near(goldEff(0.58887, 1500), 3.9258, 1e-3);         // 치직대는 유동체 → 1만G당 +3.9카
+  near(goldEff(0.58887, 1500), (0.58887 / 1500) * 10000, 1e-9);
+  near(goldEff(-2.17908, 1000), -21.7908, 1e-3);        // 음수 괴리는 음수 효율
+  assert.equal(goldEff(0.5, null), null);               // 수수료 없음 → -
+  assert.equal(goldEff(0.5, undefined), null);
+  assert.equal(goldEff(0.5, 0), null);
+  assert.equal(goldEff(0.5, NaN), null);
+  assert.equal(goldEff(null, 1500), null);
+  // 수수료 1 미만은 1로 보정 (0으로 나눔 방지)
+  near(goldEff(1, 0.5), 10000, 1e-9);
+});
+
+test('applyRanking: 모든 행에 gapPct·gapCh·goldEff가 붙는다 (환율은 ctx → p 순)', () => {
+  const res = gapRun('score', 'desc');
+  const by = Object.fromEntries(res.items.map((it) => [it.sid, it]));
+  near(by.FLUX.gapPct, 54.82, 0.05);
+  near(by.FLUX.goldEff, 3.9258, 1e-3);
+  near(by.POS.gapPct, 6.254, 0.01);
+  near(by.NEG.gapPct, -10.895, 0.01);
+  near(by.NOFEE.gapPct, 18.806, 0.01);
+  assert.equal(by.NOFEE.goldEff, null);
+  assert.equal(by.NOCH.gapPct, null);
+  assert.equal(by.NOCH.goldEff, null);
+  assert.equal(res.rateCh, RATE_CH);
+  // p.rateCh 가 ctx.rateCh 보다 우선
+  const res2 = gapRun('score', 'desc', { rateCh: 10 });
+  const flux2 = res2.items.find((it) => it.sid === 'FLUX');
+  near(flux2.gapPct, ((0.09331 * 10 - 1.074) / 1.074) * 100, 1e-9);
+  // 환율이 어디에도 없으면 괴리는 전부 null (가짜 숫자를 만들지 않는다)
+  const fx = gapFixture();
+  delete fx.ctx.rateCh;
+  const res3 = applyRanking(fx.file, {
+    days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 1,
+  }, fx.ctx);
+  assert.equal(res3.rateCh, null);
+  for (const it of res3.items) assert.equal(it.gapPct, null);
+});
+
+test('CH→DIV 괴리 정렬: 내림차순 ▼ / 오름차순 ▲ 토글, 값 없음(null)은 어느 방향에서도 맨 아래', () => {
+  const desc = gapRun('gapPct', 'desc');
+  assert.equal(desc.dir, 'desc');
+  assert.deepEqual(desc.items.map((it) => it.sid), ['FLUX', 'NOFEE', 'POS', 'NEG', 'NOCH']);
+  const asc = gapRun('gapPct', 'asc');
+  assert.equal(asc.dir, 'asc');
+  assert.deepEqual(asc.items.map((it) => it.sid), ['NEG', 'POS', 'NOFEE', 'FLUX', 'NOCH']);
+  // 방향 인자가 없으면 내림차순 기본
+  assert.equal(gapRun('gapPct', undefined).dir, 'desc');
+  assert.deepEqual(gapRun('gapPct', undefined).items.map((it) => it.sid), ['FLUX', 'NOFEE', 'POS', 'NEG', 'NOCH']);
+});
+
+test('1만G당 효율 정렬: 내림차순 ▼ / 오름차순 ▲ 토글, 수수료 없는 행은 맨 아래', () => {
+  const desc = gapRun('goldEff', 'desc');
+  assert.equal(desc.dir, 'desc');
+  assert.deepEqual(desc.items.slice(0, 3).map((it) => it.sid), ['POS', 'FLUX', 'NEG']);
+  assert.deepEqual(desc.items.slice(3).map((it) => it.sid).sort(), ['NOCH', 'NOFEE'].sort());
+  const asc = gapRun('goldEff', 'asc');
+  assert.equal(asc.dir, 'asc');
+  assert.deepEqual(asc.items.slice(0, 3).map((it) => it.sid), ['NEG', 'FLUX', 'POS']);
+  assert.deepEqual(asc.items.slice(3).map((it) => it.sid).sort(), ['NOCH', 'NOFEE'].sort());
+});
+
+test('⚡ 스캘핑 필터: CH가 ≥0.3 · 시간당 환산 CH ≥500 · DIV ≥40 — 경계값 포함, 값 없음 제외', () => {
+  // 일평균(per day) 기준 임계값 = 500×24 = 12,000 CH · 40×24 = 960 D
+  assert.equal(scalpPass(0.3, 960, 12000), true);     // 경계값 모두 통과
+  assert.equal(scalpPass(0.29, 960, 12000), false);    // CH가 0.3 미만
+  assert.equal(scalpPass(1, 959.9, 12000), false);     // DIV 일평균 40/h 미만
+  assert.equal(scalpPass(1, 960, 11999), false);       // CH 일평균 500/h 미만
+  assert.equal(scalpPass(null, 960, 12000), false);
+  assert.equal(scalpPass(1, null, 12000), false);
+  assert.equal(scalpPass(1, 960, null), false);
+
+  const defs = [
+    { sid: 'S1', ko: '통과1', fee: 1000, lastDiv: 0.1, lastCh: 1.0, volDPerDay: 960, volChPerDay: 12000 },
+    { sid: 'S2', ko: '저가', fee: 1000, lastDiv: 0.1, lastCh: 0.29, volDPerDay: 5000, volChPerDay: 50000 },
+    { sid: 'S3', ko: 'DIV부족', fee: 1000, lastDiv: 0.1, lastCh: 5, volDPerDay: 959, volChPerDay: 50000 },
+    { sid: 'S4', ko: 'CH부족', fee: 1000, lastDiv: 0.1, lastCh: 5, volDPerDay: 5000, volChPerDay: 11999 },
+    { sid: 'S5', ko: 'CH없음', fee: 1000, lastDiv: 0.1, lastCh: null, volDPerDay: 5000, volChPerDay: 50000 },
+    { sid: 'S6', ko: '통과2', fee: 1000, lastDiv: 0.1, lastCh: 100, volDPerDay: 2000, volChPerDay: 20000 },
+  ];
+  const bySid = {};
+  const rows = defs.map((d) => {
+    bySid[d.sid] = { id: d.sid, sid: d.sid, ko: d.ko, en: d.sid, fee: d.fee, cat: '화폐' };
+    return mkRow(d.sid, d);
+  });
+  const file = { days: 7, windowStart: 0, windowEnd: 3600, minPts: 1, spanDays: 7, distinctHours: 10, totalRows: rows.length, cols: COLS, rows: rows };
+  const ctx = { bySid: bySid, rateCh: RATE_CH };
+
+  // 기본값(OFF) = 전체 표시
+  const all = applyRanking(file, { days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 1 }, ctx);
+  assert.equal(all.scalp, false);
+  assert.deepEqual(all.items.map((it) => it.sid).sort(), ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
+
+  // showAll 경로에서 필터 ON
+  const on = applyRanking(file, { days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 1, scalp: 1 }, ctx);
+  assert.equal(on.scalp, true);
+  assert.deepEqual(on.items.map((it) => it.sid).sort(), ['S1', 'S6']);
+
+  // 기본 필터 경로(showAll=0)에서도 동일하게 걸러진다
+  const on2 = applyRanking(file, { days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 0, scalp: 1 }, ctx);
+  assert.deepEqual(on2.items.map((it) => it.sid).sort(), ['S1', 'S6']);
+  const off2 = applyRanking(file, { days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 0, scalp: 0 }, ctx);
+  assert.deepEqual(off2.items.map((it) => it.sid).sort(), ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
 });

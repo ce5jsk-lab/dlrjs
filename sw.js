@@ -1,7 +1,7 @@
-/* dlrjs service worker — v9 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v9: 🧭 지도 특성 파서에 poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json) 매칭 + 범용 효과 패턴 분석 추가 — old v8 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v9';
-const DATA_CACHE = 'dlrjs-data-v9';
+/* dlrjs service worker — v10 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v10: 📈 랭킹 테이블의 점수 컬럼을 CH→DIV 괴리(%) · 1만G당 효율 컬럼으로 교체 + ⚡ 스캘핑 필터 추가 — old v9 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v10';
+const DATA_CACHE = 'dlrjs-data-v10';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './data/map_mods.json'];
