@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-02T12:11:00+09:00",
+  "updatedAt": "2027-01-02T12:39:00+09:00",
   "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
   "items": [
     {
@@ -92,6 +92,23 @@
       "targetNote": "1개 → 34D 매도 대기 (+7.7D / +29.3% 목표)",
       "status": "holding",
       "openedAt": "2027-01-02T12:09:00+09:00"
+    },
+    {
+      "id": "user-4r-vorana",
+      "owner": "승권",
+      "round": "4R",
+      "sid": "SupportGemVoranasSiege",
+      "marketId": "Metadata/Items/Gem/SupportGemVoranasSiege",
+      "name": "보라나의 공성",
+      "qty": 2,
+      "buyCurrency": "CH",
+      "buyUnit": 269,
+      "buyNote": "2개 ← 538CH (개당 269CH ≈ 14.96D, 2027-01-02 4R · 제리 32D 대비 반값 이하!)",
+      "targetCurrency": "DIV",
+      "targetUnit": null,
+      "targetNote": "목표 미정 (17D 즉시 매도시 +13.6%, 20D 반등시 +33.7%)",
+      "status": "holding",
+      "openedAt": "2027-01-02T12:39:00+09:00"
     }
   ]
 }
