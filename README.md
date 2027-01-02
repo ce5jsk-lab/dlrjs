@@ -150,7 +150,7 @@ sh tests/run_tests.sh                                     # 둘 다 실행 (node
 
 - `sid`는 `data/series/<sid>.json` 파일 이름(마지막 경로 조각)과 같아야 합니다. `marketId`는 품목의 전체 경로입니다.
 - `buyUnit`/`targetUnit`은 한 개당 가격이며 `buyCurrency`/`targetCurrency`(`DIV` 또는 `CH`) 기준입니다. 실체결가를 모르면 `null`로 두고 `buyNote`에 근거를 적습니다(화면에 "미확인"으로 표시).
-- `status`가 `sold`가 아닌 항목만 집계·표시합니다.
+- `status`가 `sold`가 아닌 항목만 집계·표시합니다. `sold`로 바꾼 항목은 보유 탭에서 빠지며, `sellCurrency`·`sellUnit`·`sellNote`·`closedAt`에 익절 체결 내용을 기록해 둘 수 있습니다(현재 화면에는 표시되지 않음).
 - 화면: 카테고리 탭 맨 앞 `💼 보유 (N)` 탭 → 반응형 카드(매수·현재가·평가손익·목표·달성률) → 카드를 누르면 차트가 열리고
   차트 위 보유 정보 바와 함께 **매수(금색 점선)·목표(청록 점선) 가로 안내선**을 그 축(DIV 또는 CH)에 맞춰 표시합니다.
   값이 화면 밖으로 너무 멀면 축을 늘리지 않고 위/아래 가장자리 표찰(`↑ 목표 36D`)로만 알립니다.
