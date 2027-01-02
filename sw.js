@@ -1,7 +1,7 @@
-/* dlrjs service worker — v5 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v5: 현재 DIV·현재 CH·현재 EX·수수료 정렬 토글 + 현재 EX 컬럼 — old v4 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v5';
-const DATA_CACHE = 'dlrjs-data-v5';
+/* dlrjs service worker — v6 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v6: 💼 보유 탭 하단 🏆 역대 전적(records) 섹션 — old v5 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v6';
+const DATA_CACHE = 'dlrjs-data-v6';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

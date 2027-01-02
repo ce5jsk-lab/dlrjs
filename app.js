@@ -337,6 +337,7 @@
   function setHoldView(on) {
     var rb = $('rankBody'); if (rb) rb.classList.toggle('off', !!on);
     var hw = $('holdingsWrap'); if (hw) hw.classList.toggle('off', !on);
+    var rw = $('recordsWrap'); if (rw) rw.classList.toggle('off', !on);
     var rt = $('rankTitle'); if (rt) rt.innerHTML = on ? HOLD_TITLE_HTML : RANK_TITLE_HTML;
   }
   function setCat(c) {
@@ -429,6 +430,7 @@
   function renderHoldings() {
     var box = $('holdingsWrap');
     if (!box) return Promise.resolve();
+    renderRecords();
     var items = holdItems();
     if (!items.length) {
       box.innerHTML = '<div class="rk-empty">' + (HOLD_ERR ? '보유 데이터를 불러오지 못했습니다: ' + esc(HOLD_ERR) : '보유 중인 종목이 없습니다.') + '</div>';
@@ -460,6 +462,71 @@
       markPicked();
       return true;
     });
+  }
+
+  // ------------------------------------------------------------ records (🏆 역대 전적)
+  var REC_OWNER_ORDER = ['제리', '톰', '승권'];
+  function recList() {
+    var out = [], arr = (HOLD && HOLD.records) || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i]) out.push(arr[i]);
+    return out;
+  }
+  function recSummaryHtml(recs) {
+    var by = {}, trophies = {};
+    for (var i = 0; i < recs.length; i++) {
+      var o = recs[i].owner || '?';
+      by[o] = (by[o] || 0) + 1;
+      if (recs[i].trophy) trophies[o] = (trophies[o] || 0) + 1;
+    }
+    var order = REC_OWNER_ORDER.slice();
+    Object.keys(by).forEach(function (o) { if (order.indexOf(o) < 0) order.push(o); });
+    var html = '<span class="recSum recSumTotal">완료 ' + recs.length + '건</span>';
+    order.forEach(function (o) {
+      if (!by[o]) return;
+      html += '<span class="recSum ' + ownerClass(o) + '">' + esc(o) + ' ' + by[o] +
+        (trophies[o] ? '<em>🏆' + trophies[o] + '</em>' : '') + '</span>';
+    });
+    return html;
+  }
+  function recCardHtml(r) {
+    var conv = r.tone === 'convert';
+    var pnl = r.pnl
+      ? '<span class="rec-pnl up">' + esc(r.pnl) + (r.pct ? ' <b>' + esc('(' + r.pct + ')') + '</b>' : '') + '</span>'
+      : '<span class="rec-pnl conv">— (매매 제외)</span>';
+    var res = '';
+    if (r.trophy) res += '<span class="recResult win">🏆 ' + esc(r.trophy) + '</span>';
+    if (r.result && r.result !== r.trophy) res += '<span class="recResult' + (conv ? ' conv' : '') + '">' + esc(r.result) + '</span>';
+    return '<div class="recCard' + (conv ? ' conv' : '') + '">' +
+      '<div class="rec-top">' +
+        (r.round ? '<span class="h-round">' + esc(r.round) + '</span>' : '') +
+        '<span class="owner ' + ownerClass(r.owner) + '">' + esc(r.owner || '?') + '</span>' +
+        '<span class="rec-name">' + esc(r.name || '') + '</span>' +
+        (r.date ? '<span class="rec-date">' + esc(r.date) + '</span>' : '') +
+      '</div>' +
+      '<div class="rec-mid">' +
+        '<span class="rec-flow"><span class="rec-buy">' + esc(r.buy || '—') + '</span><span class="rec-arrow">→</span><span class="rec-sell">' + esc(r.sell || '—') + '</span></span>' +
+        pnl +
+      '</div>' +
+      '<div class="rec-foot">' + res +
+        (r.gold ? '<span class="recGold">골드 ' + esc(r.gold) + '</span>' : '') +
+        (r.note ? '<span class="recNote">' + esc(r.note) + '</span>' : '') +
+      '</div>' +
+      '</div>';
+  }
+  function renderRecords() {
+    var box = $('recordsWrap');
+    if (!box) return;
+    var recs = recList();
+    if (!recs.length) {
+      box.innerHTML = '<div class="rk-empty">' + (HOLD_ERR ? '역대 전적을 불러오지 못했습니다: ' + esc(HOLD_ERR) : '아직 기록된 전적이 없습니다.') + '</div>';
+      return;
+    }
+    box.innerHTML = '<div class="recHead">' +
+      '<div class="recTitle">🏆 역대 전적 <span class="sub">우리끼리 보는 작은 유흥 거리 · 1D→CH 당시 환율 기준</span></div>' +
+      '<div class="recSummary">' + recSummaryHtml(recs) + '</div>' +
+      '</div>' +
+      '<div class="recGrid" role="list">' + recs.map(recCardHtml).join('') + '</div>' +
+      '<p class="fineprint recFoot">' + esc((HOLD && HOLD.recordsNote) || '모두 해당 시점 1D→CH 환율 기준') + '</p>';
   }
 
   function renderHoldBar() {
@@ -1819,7 +1886,7 @@
     init: init, setCat: setCat, pick: pick, loadRanking: loadRanking, loadSeries: loadSeries,
     applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
     chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
-    loadHoldings: loadHoldings, renderHoldings: renderHoldings, manualRefresh: manualRefresh,
+    loadHoldings: loadHoldings, renderHoldings: renderHoldings, renderRecords: renderRecords, manualRefresh: manualRefresh,
     bindWaystone: bindWaystone, wsShow: wsShow, wsRender: wsRender, wsRenderResults: wsRenderResults,
     collectNow: collectNow, collectConfig: collectConfig, saveCollectConfig: saveCollectConfig,
     clearCollectConfig: clearCollectConfig, collectCooldownLeft: collectCooldownLeft,

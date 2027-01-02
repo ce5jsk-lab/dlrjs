@@ -333,3 +333,49 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
  .wsRuleCopy{min-height:32px}
  .wsRuleFilter .btnGroup button{min-height:34px;padding:5px 10px}
 }
+
+/* ---------- 🏆 역대 전적 (💼 보유 탭 하단 · 우리끼리 보는 작은 유흥 거리) ---------- */
+.recordsWrap{margin-top:18px;padding-top:12px;border-top:1px dashed #2b303b}
+.recordsWrap.off{display:none}
+.recHead{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:8px}
+.recTitle{font-size:15px;font-weight:700;color:#e6e6e6;white-space:nowrap}
+.recTitle .sub{font-size:11px;color:#889;font-weight:400;margin-left:4px}
+.recSummary{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-left:auto}
+.recSum{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;border:1px solid #3a3f4a;background:#1a1d24;color:#cbd5e1;white-space:nowrap}
+.recSum.recSumTotal{color:#ffd479;background:#3a2f12;border-color:#6b5518}
+.recSum.o-user{color:#8fc1ff;background:#16263f;border-color:#2f4d7a}
+.recSum.o-jerry{color:#ff9bc0;background:#3a1f2c;border-color:#6b3349}
+.recSum.o-tom{color:#8ce8a3;background:#16301f;border-color:#2c5a3a}
+.recSum em{font-style:normal;font-size:10px;margin-left:3px;opacity:.9}
+.recGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:8px}
+.recCard{background:#181b21;border:1px solid #262b35;border-left:3px solid #2f6b45;border-radius:8px;padding:8px 10px}
+.recCard.conv{border-left-color:#8a7a3a}
+.recCard .rec-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.recCard .rec-name{font-weight:700;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recCard .rec-date{font-size:10.5px;color:#778;white-space:nowrap}
+.recCard .rec-mid{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;margin-top:5px;font-variant-numeric:tabular-nums}
+.recCard .rec-flow{font-size:12.5px;color:#cbd5e1;white-space:nowrap}
+.recCard .rec-arrow{color:#667;margin:0 4px}
+.recCard .rec-sell{color:#fff;font-weight:600}
+.recCard.conv .rec-sell{color:#e8c66a}
+.recCard .rec-pnl{font-size:13px;font-weight:700;white-space:nowrap;color:#7be495}
+.recCard .rec-pnl b{font-weight:700;opacity:.9}
+.recCard .rec-pnl.conv{color:#c9b26a;font-weight:600}
+.recCard .rec-foot{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;margin-top:5px;font-size:11px;color:#889}
+.recResult{display:inline-block;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:700;border:1px solid #3a3f4a;color:#9ab;background:#1e2128;white-space:nowrap}
+.recResult.win{color:#ffd479;background:#3a2f12;border-color:#6b5518}
+.recResult.conv{color:#c9b26a;background:#2a2618;border-color:#5a4f22}
+.recGold{color:#c9a94a;white-space:nowrap}
+.recNote{color:#889;font-size:11px;min-width:0;line-height:1.4}
+.recFoot{margin-top:8px}
+@media (max-width:768px){
+ .recordsWrap{margin-top:14px;padding-top:10px}
+ .recSummary{margin-left:0}
+ .recGrid{grid-template-columns:1fr;gap:7px}
+ .recCard{padding:8px 9px}
+ .recCard .rec-name{order:5;flex:1 1 100%;white-space:normal}
+ .recCard .rec-date{order:4;margin-left:auto}
+ .recCard .rec-mid{gap:3px 8px}
+ .recCard .rec-flow{font-size:12px}
+ .recCard .rec-pnl{font-size:12.5px}
+}

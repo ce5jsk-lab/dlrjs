@@ -2,7 +2,7 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v5로 올라갔는지(이전 v4·v3·v2 삭제)
+- sw.js 캐시 버전이 v6으로 올라갔는지(이전 v5·v4·v3·v2 삭제)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
@@ -69,10 +69,12 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v5(self):
+    def test_sw_cache_version_bumped_to_v6(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v5", sw)
-        self.assertIn("dlrjs-data-v5", sw)
+        self.assertIn("dlrjs-shell-v6", sw)
+        self.assertIn("dlrjs-data-v6", sw)
+        self.assertNotIn("dlrjs-shell-v5", sw)
+        self.assertNotIn("dlrjs-data-v5", sw)
         self.assertNotIn("dlrjs-shell-v4", sw)
         self.assertNotIn("dlrjs-data-v4", sw)
         self.assertNotIn("dlrjs-shell-v3", sw)
