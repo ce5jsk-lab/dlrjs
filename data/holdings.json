@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-02T11:52:00+09:00",
+  "updatedAt": "2027-01-02T12:10:00+09:00",
   "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
   "items": [
     {
@@ -12,11 +12,13 @@
       "qty": 1,
       "buyCurrency": "DIV",
       "buyUnit": 32,
-      "buyNote": "1개 ← 32D (12-31 14:44 등록)",
+      "buyNote": "1개 ← 32D (12-31 14:44 등록) · 사구의 모래 빌드 실착 전환 (2027-01-02 · 매수 32D · 매매 경쟁 제외)",
       "targetCurrency": "DIV",
       "targetUnit": 36,
-      "targetNote": "36D 매도 대기 (+4D 목표)",
-      "status": "holding",
+      "targetNote": "사구의 모래 빌드 실착 전환 (2027-01-02 · 매수 32D · 매매 경쟁 제외) · 36D 매도 대기 해제",
+      "status": "sold",
+      "sellNote": "사구의 모래 빌드 실착 전환 (2027-01-02 · 매수 32D · 매매 경쟁 제외) · 매도 체결 아님(매매 경쟁 제외, sellUnit 없음)",
+      "closedAt": "2027-01-02",
       "openedAt": "2026-12-31T14:44:00+09:00"
     },
     {
@@ -56,6 +58,40 @@
       "targetNote": "잔량 4개 보유 (이미 원가 회수 완료, 목표 미정)",
       "status": "holding",
       "openedAt": "2026-12-31T13:59:00+09:00"
+    },
+    {
+      "id": "jerry-4r-whittling",
+      "owner": "제리",
+      "round": "4R",
+      "sid": "OmenOnChaosLowestLevelMod",
+      "marketId": "Metadata/Items/Currency/OmenOnChaosLowestLevelMod",
+      "name": "절사의 징조",
+      "qty": 4,
+      "buyCurrency": "DIV",
+      "buyUnit": 5.75,
+      "buyNote": "4개 ← 23D (1:5.75, 2027-01-02 4R)",
+      "targetCurrency": "DIV",
+      "targetUnit": 6.75,
+      "targetNote": "4개 → 27D (1:6.75) 매도 대기",
+      "status": "holding",
+      "openedAt": "2027-01-02T12:09:00+09:00"
+    },
+    {
+      "id": "tom-4r-perfect-flux",
+      "owner": "톰",
+      "round": "4R",
+      "sid": "CurrencyUpgradeInherentTo20",
+      "marketId": "Metadata/Items/Currency/CurrencyUpgradeInherentTo20",
+      "name": "완벽한 유동체",
+      "qty": 1,
+      "buyCurrency": "CH",
+      "buyUnit": 471,
+      "buyNote": "1개 ← 471CH 매수 대기 (26D→465CH 환전 · 골드 74,400G, 별도 475CH 1개 대기 중)",
+      "targetCurrency": "DIV",
+      "targetUnit": 34,
+      "targetNote": "1개 → 34D 목표",
+      "status": "holding",
+      "openedAt": "2027-01-02T12:09:00+09:00"
     }
   ]
 }
