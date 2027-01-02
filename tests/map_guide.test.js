@@ -16,6 +16,7 @@ const path = require('node:path');
 const W = require('../waystone.js');
 
 const ROOT = path.resolve(__dirname, '..');
+const MG_DICT = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/map_mods.json'), 'utf8'));
 
 const USER_EX1 = [
   '지역에 정화된 몬스터 무리 22개 추가 등장',
@@ -362,5 +363,193 @@ test('구버전 미사용 아틀라스 노드 이름 2종은 소스·출력 어�
   for (const ex of W.MAP_GUIDE_EXAMPLES) {
     const r = W.analyzeMapGuide(ex.text);
     for (const b of banned) assert.ok(!allText(r).includes(b), ex.id + ' 출력에 "' + b + '" 가 있으면 안 된다');
+  }
+});
+
+// ================================================================ 6. poe2db 1.0 사전(data/map_mods.json) + 범용 효과 패턴
+test('data/map_mods.json: poe2db.tw/kr 1.0 사전 구조 · 필수 항목 · 금지 표기 부재', () => {
+  assert.equal(typeof MG_DICT.updatedAt, 'string');
+  assert.match(MG_DICT.source, /poe2db\.tw\/kr/);
+  assert.ok(Array.isArray(MG_DICT.entries));
+  assert.ok(MG_DICT.entries.length >= 150, '항목 수 ' + MG_DICT.entries.length);
+  const byName = {};
+  for (const e of MG_DICT.entries) {
+    assert.equal(typeof e.name, 'string');
+    assert.equal(typeof e.category, 'string');
+    assert.equal(typeof e.effect, 'string');
+    assert.ok(e.name.trim().length > 0 && e.effect.trim().length > 0);
+    assert.ok(Array.isArray(e.tags));
+    byName[e.name] = e;
+  }
+  // 1.0 지도 콘텐츠 / 지도 전설 / 고유 지도 / 정화됨 / 은신처
+  for (const nm of ['활력 넘치는 군대', '보급품이 빵빵한 군대', '힘이 되는 전투', '심화 교육', '전문적인 군대',
+    '전우들', '추가적인 기법', '불멸의 조각', '비전 떼', '분열된 호수', '때묻지 않은 낙원', '정화의 오벨리스크',
+    '커져가는 탐욕', '유폐된 광분', '은신처']) {
+    assert.ok(byName[nm], '사전에 ' + nm);
+  }
+  assert.equal(byName['비전 떼'].effect, '모든 몬스터가 마법 이상으로 등장');
+  assert.equal(byName['활력 넘치는 군대'].effect, '모든 몬스터가 마법 이상으로 등장');
+  assert.equal(byName['전우들'].effect, '모든 희귀 몬스터가 복제됨');
+  assert.equal(byName['추가적인 기법'].effect, '희귀 몬스터가 무작위 속성 1개 추가 보유');
+  assert.match(byName['불멸의 조각'].effect, /무한히 부활/);
+  assert.match(byName['분열된 호수'].effect, /희귀 몬스터가 복제됨/);
+  assert.match(byName['분열된 호수'].effect, /조각난 거울 포함/);
+  assert.match(byName['때묻지 않은 낙원'].effect, /경험치/);
+  const cats = new Set(MG_DICT.entries.map((e) => e.category));
+  for (const c of ['지도 전설', '지도 콘텐츠', '고유 지도', '정화됨', '은신처']) assert.ok(cats.has(c), '카테고리 ' + c);
+  const raw = JSON.stringify(MG_DICT);
+  for (const b of ['머나먼 거리에서', '추가 정화된 무리', 'DNT']) assert.ok(!raw.includes(b), '사전에 ' + b + ' 금지');
+  // 컴팩트하게 수십 KB 이하
+  assert.ok(fs.statSync(path.join(ROOT, 'data/map_mods.json')).size < 60 * 1024, '사전 크기 60KB 이하');
+});
+
+test('실전 입력: `비전 떼` + `모든 몬스터가 마법 이상으로 등장` → 일반 지도 금지 · 전원 마법+ · 경험치·드롭·희귀도 추천', () => {
+  const text = ['비전 떼', '모든 몬스터가 마법 이상으로 등장'].join('\n');
+  const r = W.analyzeMapGuide(text, MG_DICT);
+  assert.equal(r.empty, false);
+  assert.equal(r.facts.allMagic, true);
+  assert.ok(!labels(r).includes('일반 지도'), '일반 지도 배지가 뜨면 안 된다');
+  assert.ok(labels(r).includes('전원 마법+'), '전원 마법+ 배지');
+  assert.ok(!/일반 지도/.test(r.verdict.label));
+  assert.match(r.verdict.label, /전원 마법\+/);
+  assert.match(r.verdict.label, /경험치·드롭·마법 몬스터 희귀도/);
+  assert.equal(r.verdict.tone, 'good');
+  // 경로석: T15 · 6모드+ · 무리 규모·효율·희귀도 추천
+  assert.match(r.waystone.tier, /T15/);
+  assert.match(r.waystone.mods, /6모드\+/);
+  assert.deepEqual(r.waystone.priority, ['무리 규모', '몬스터 효율', '아이템 희귀도']);
+  assert.match(r.waystone.advice, /전원 마법\+/);
+  // 아틀라스 시너지(영겁의 오염) + 꿀맵 표현
+  const tips = tipText(r);
+  assert.match(tips, /영겁의 오염/);
+  assert.match(tips, /마법 몬스터 110% 증폭/);
+  assert.match(tips, /경험치·드롭·마법 몬스터 희귀도/);
+  assert.ok(tabletText(r).includes('서판'));
+  // 사전 매칭: 비전 떼(지도 전설) 정식 이름·카테고리·효과·태그
+  const hit = r.dictMatches.find((d) => d.name === '비전 떼');
+  assert.ok(hit, '비전 떼 사전 매칭');
+  assert.equal(hit.category, '지도 전설');
+  assert.equal(hit.effect, '모든 몬스터가 마법 이상으로 등장');
+  assert.ok(hit.tags.includes('전원 마법+'));
+  assert.ok(labels(r).includes('비전 떼 · 지도 전설'), '정식 이름 배지');
+  assert.ok(r.dictMatches.some((d) => d.name === '활력 넘치는 군대' && d.category === '지도 콘텐츠'), '같은 효과의 1.0 지도 콘텐츠도 매칭');
+  // 사전 없이도 (기존 호출 호환) 같은 패턴 분석
+  const r0 = W.analyzeMapGuide(text);
+  assert.ok(labels(r0).includes('전원 마법+') && !labels(r0).includes('일반 지도'));
+  assert.equal(r0.dictMatches.length, 0);
+  assert.match(r0.verdict.label, /전원 마법\+/);
+});
+
+test('범용 패턴: 몬스터 레벨 +1 · 경험치 200% 증가 · 희귀 속성 +1 · 무한 부활 · 장비 외 드롭 · 은신처 · 정화 추가 효과', () => {
+  // 몬스터 레벨 +N → 고티어 베이스/상위 드롭 파밍 구간
+  let r = W.analyzeMapGuide('몬스터 레벨 +1', MG_DICT);
+  assert.equal(r.facts.monsterLevel, 1);
+  assert.ok(labels(r).includes('몬스터 레벨 +1'));
+  assert.ok(!labels(r).includes('일반 지도'));
+  assert.match(r.verdict.label, /몬스터 레벨 \+1/);
+  assert.match(tipText(r), /고티어 베이스/);
+  assert.ok(r.dictMatches.some((d) => d.name === '심화 교육' && d.category === '지도 콘텐츠'));
+
+  // 경험치 +N% (몬스터가 주는 경험치 N% 증가 / 경험치 획득 N% 증가)
+  r = W.analyzeMapGuide('경험치 200% 증가', MG_DICT);
+  assert.equal(r.facts.expPct, 200);
+  assert.ok(labels(r).includes('경험치 +200%'));
+  assert.match(r.verdict.label, /레벨업 꿀맵/);
+  assert.equal(r.verdict.tone, 'good');
+  assert.match(tipText(r), /레벨업 꿀맵/);
+  assert.ok(r.dictMatches.some((d) => d.name === '힘이 되는 전투'));
+  r = W.analyzeMapGuide('몬스터가 주는 경험치 200% 증가');
+  assert.equal(r.facts.expPct, 200);
+  assert.ok(labels(r).includes('경험치 +200%'));
+  // 기존 감소 표기는 그대로 음수
+  assert.equal(W.analyzeMapGuide('지도 내 경험치 획득 75% 감소').facts.expPct, -75);
+
+  // 희귀 몬스터가 무작위 속성 N개 추가 보유 → 희귀 속성 +N & 난이도 주의
+  r = W.analyzeMapGuide('희귀 몬스터가 무작위 속성 1개 추가 보유', MG_DICT);
+  assert.equal(r.facts.rareAffix, 1);
+  assert.ok(labels(r).includes('희귀 속성 +1'));
+  assert.match(r.verdict.label, /희귀 속성 \+1/);
+  assert.match(r.verdict.label, /난이도 주의/);
+  assert.ok(r.tips.some((t) => t.tone === 'warn'));
+  assert.ok(r.dictMatches.some((d) => d.name === '추가적인 기법'));
+
+  // 모든 희귀 몬스터가 복제됨 / 희귀 몬스터 N마리가 복제됨 → 희귀 복제 계열
+  r = W.analyzeMapGuide('모든 희귀 몬스터가 복제됨');
+  assert.equal(r.facts.rareDuplicate, true);
+  assert.ok(labels(r).includes('희귀 복제'));
+  assert.match(r.verdict.label, /희귀 복제/);
+  r = W.analyzeMapGuide('희귀 몬스터 5마리가 복제됨', MG_DICT);
+  assert.equal(r.facts.rareDuplicate, true);
+  assert.equal(r.facts.rareDupCount, 5);
+  assert.ok(labels(r).includes('희귀 복제 ×5'));
+  assert.ok(r.dictMatches.some((d) => d.name === '힘의 메아리'));
+
+  // 무한히 부활할 수 있음 → 무한 부활, 고위험 8모드 가능
+  r = W.analyzeMapGuide('지역 내 플레이어들이 무한히 부활할 수 있음', MG_DICT);
+  assert.equal(r.facts.infiniteRevive, true);
+  assert.ok(labels(r).includes('무한 부활'));
+  assert.ok(!labels(r).includes('일반 지도'));
+  assert.match(r.verdict.label, /무한 부활/);
+  assert.match(r.waystone.mods, /8모드/);
+  assert.match(tipText(r), /8모드/);
+  assert.ok(r.dictMatches.some((d) => d.name === '불멸의 조각' && d.category === '지도 전설'));
+
+  // 몬스터가 장비 대신 다른 아이템을 떨어뜨림 → 장비 외 드롭
+  r = W.analyzeMapGuide('몬스터가 장비 대신 다른 아이템을 떨어뜨림', MG_DICT);
+  assert.equal(r.facts.nonEquipDrop, true);
+  assert.ok(labels(r).includes('장비 외 드롭'));
+  assert.match(r.verdict.label, /장비 외 드롭/);
+  assert.match(tipText(r), /화폐/);
+  assert.ok(r.dictMatches.some((d) => d.name === '몬스터가 장비 대신 다른 아이템' && d.category === '정화됨'));
+
+  // 은신처가 등장 → 은신처, 전멸 시 개인 은신처 해금
+  r = W.analyzeMapGuide('은신처가 등장합니다. 지역의 적을 모조리 소탕하면 개인 은신처가 해제됩니다.', MG_DICT);
+  assert.equal(r.facts.hideout, true);
+  assert.ok(labels(r).includes('은신처'));
+  assert.match(r.verdict.label, /은신처 해금/);
+  assert.match(tipText(r), /개인 은신처 해금/);
+  assert.ok(r.dictMatches.some((d) => d.name === '은신처' && d.category === '은신처'));
+
+  // 정화 추가 효과: 유폐된 광분 · 정화의 오벨리스크 · 커져가는 탐욕
+  r = W.analyzeMapGuide('지역에 정화의 오벨리스크 등장', MG_DICT);
+  assert.equal(r.facts.obelisk, true);
+  assert.ok(labels(r).includes('정화의 오벨리스크'));
+  assert.ok(r.dictMatches.some((d) => d.name === '정화의 오벨리스크' && d.category === '정화됨'));
+  r = W.analyzeMapGuide('지역 내 플레이어들이 커져가는 탐욕 보유', MG_DICT);
+  assert.equal(r.facts.greed, true);
+  assert.ok(labels(r).includes('커져가는 탐욕'));
+  assert.equal(r.verdict.tone, 'warn');
+});
+
+test('사전 매칭: 이름만 있는 입력 · 고유 지도 · 정화됨 · 깨진 사전에도 오류 없음', () => {
+  // 이름만 붙여넣어도 사전으로 식별 (일반 지도 금지)
+  let r = W.analyzeMapGuide('불멸의 조각', MG_DICT);
+  assert.ok(!labels(r).includes('일반 지도'));
+  assert.ok(labels(r).includes('불멸의 조각 · 지도 전설'));
+  assert.match(r.verdict.label, /사전 매칭/);
+  assert.ok(r.dictMatches.some((d) => d.name === '불멸의 조각' && d.tags.includes('무한 부활')));
+
+  // 고유 지도: 분열된 호수 · 때묻지 않은 낙원
+  r = W.analyzeMapGuide('분열된 호수\n희귀 몬스터가 복제됨\n희귀 몬스터 (150 — 300)% 증가\n조각난 거울 포함', MG_DICT);
+  assert.ok(r.dictMatches.some((d) => d.name === '분열된 호수' && d.category === '고유 지도'));
+  assert.ok(labels(r).includes('분열된 호수'));
+  r = W.analyzeMapGuide('때묻지 않은 낙원\n지도 내 경험치 획득 (200 — 400)% 증가\n몬스터가 아이템을 떨어뜨리지 않음', MG_DICT);
+  assert.equal(r.facts.expPct, 200);
+  assert.ok(labels(r).includes('때묻지 않은 낙원 · 고유 지도'));
+
+  // 실제 사용자 입력 1·2의 활성 문구는 정화됨 사전 항목과도 맞는다 (범위 수치 검증 포함)
+  r = W.analyzeMapGuide(USER_EX1, MG_DICT);
+  assert.ok(r.dictMatches.some((d) => d.name === '경험치 감소 + 희귀도' && d.category === '정화됨'));
+  r = W.analyzeMapGuide(USER_EX2, MG_DICT);
+  assert.ok(r.dictMatches.some((d) => d.name === '골드 100~150% 증가' && d.category === '정화됨'));
+  // 범위 밖 수치는 다른 고유 지도와 잘못 엮이지 않는다
+  assert.ok(!r.dictMatches.some((d) => d.name === '조난자'));
+
+  // 깨진/빈 사전에도 오류 없이 패턴 분석만 수행
+  for (const bad of [null, {}, { entries: [] }, { entries: 'nope' }, { entries: [null, {}, { name: 'x' }] }]) {
+    const rb = W.analyzeMapGuide('모든 몬스터가 마법 이상으로 등장', bad);
+    assert.ok(labels(rb).includes('전원 마법+'));
+    assert.ok(!labels(rb).includes('일반 지도'));
+    assert.ok(Array.isArray(rb.dictMatches));
   }
 });

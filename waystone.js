@@ -648,14 +648,24 @@
   /** "증가/감소" 부호를 붙인 수치 문자열: 142 → '+142', -75 → '-75' */
   function mgSigned(n) { return (n > 0 ? '+' : '') + n; }
 
+  /** 사전 대조용 정규화 — 소문자, 공백·문장부호 제거, 범위 표기는 앞 수치로 축약(loose=true면 모든 수치를 #으로) */
+  function mgNorm(s, loose) {
+    var x = String(s == null ? '' : s).toLowerCase();
+    x = x.replace(/\(\s*(\d+)\s*[—–~-]\s*\d+\s*\)/g, '$1').replace(/(\d+)\s*[—–~-]\s*(\d+)/g, '$2');
+    if (loose) x = x.replace(/\d+/g, '#');
+    return x.replace(/[\s'".,·:;!?()\[\]{}_\-—–~\/]/g, '');
+  }
+
   /**
-   * analyzeMapGuide(text) — 인게임 아틀라스 지도 노드 설명을 규칙 기반으로 읽어 추천 세팅을 만든다.
+   * analyzeMapGuide(text, dict?) — 인게임 아틀라스 지도 노드 설명을 규칙 기반으로 읽어 추천 세팅을 만든다.
+   * dict(data/map_mods.json, 선택)를 넘기면 poe2db.tw/kr 1.0 지도 속성 사전과 대조해 정식 이름·카테고리·효과를 dictMatches로 돌려준다.
    * 반환: { empty, input, tags:[{key,label,tone}], categories:[key], facts:{...},
    *         verdict:{label,tone}, waystone:{tier,mods,priority[],avoid[],advice},
-   *         tablets:{standard:[{name,detail}], alt:[{name,detail}]}, tips:[{tone,text}] }
-   * tone: good | warn | bad | info | neutral
+   *         tablets:{standard:[{name,detail}], alt:[{name,detail}]}, tips:[{tone,text}],
+   *         dictMatches:[{name,category,effect,tags[],how}] }
+   * tone: good | warn | bad | info | neutral | dict
    */
-  function analyzeMapGuide(text) {
+  function analyzeMapGuide(text, dict) {
     var raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
     var src = raw.replace(/[ \t]+/g, ' ').trim();
     var res = {
@@ -665,13 +675,16 @@
         cleansed: false, cleansedPacks: null, immuredFury: false,
         itemRarity: null, gold: null, expPct: null,
         corrupted: false, vault: false, citadel: false,
-        fracturedLake: false, fragmentedMirror: false, rareDuplicate: false, rarePct: null,
+        fracturedLake: false, fragmentedMirror: false, rareDuplicate: false, rarePct: null, rareDupCount: null,
+        allMagic: false, monsterLevel: null, rareAffix: null, infiniteRevive: false, nonEquipDrop: false,
+        hideout: false, obelisk: false, greed: false, waystoneModsAdded: null,
         ritual: false, breach: false, expedition: false, deli: false, azmeri: false, shrine: false
       },
       verdict: { label: '지도 특성을 붙여넣어 주세요', tone: 'neutral' },
       waystone: { tier: '', mods: '', priority: [], avoid: [], advice: '' },
       tablets: { standard: [], alt: [] },
-      tips: []
+      tips: [],
+      dictMatches: []
     };
     if (res.empty) return res;
 
@@ -684,28 +697,127 @@
     if (f.cleansed && mp) f.cleansedPacks = parseInt(mp[1], 10);
     f.immuredFury = /유폐된\s*광분/.test(src);
 
-    var m = /(?:발견하는\s*)?아이템의?\s*희귀도\s*(\d+)\s*%\s*(증가|감소)/.exec(src);
+    var m = /(?:발견하는\s*)?아이템의?\s*희귀도\s*\(?\s*(\d+)(?:\s*[—–~-]\s*\d+\s*)?\)?\s*%\s*(증가|감소)/.exec(src);
     if (m) f.itemRarity = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
-    m = /발견하는\s*골드\s*(\d+)\s*%\s*(증가|감소)/.exec(src);
+    m = /발견하는\s*골드\s*\(?\s*(\d+)(?:\s*[—–~-]\s*\d+\s*)?\)?\s*%\s*(증가|감소)/.exec(src);
     if (m) f.gold = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
-    m = /경험치\s*획득(?:량)?\s*(\d+)\s*%\s*(감소|증가)/.exec(src);
+    m = /(?:몬스터가\s*주는\s*)?경험치(?:\s*획득(?:량)?)?\s*\(?\s*(\d+)(?:\s*[—–~-]\s*\d+\s*)?\)?\s*%\s*(감소|증가)/.exec(src);
     if (m) f.expPct = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
 
     // 고유 지도 `분열된 호수` (`조각난 거울 포함` · `희귀 몬스터가 복제됨` · `희귀 몬스터 208% 증가`)
     f.fracturedLake = /조각난\s*거울|분열된\s*호수/.test(src);
     f.fragmentedMirror = f.fracturedLake;
-    f.rareDuplicate = /희귀\s*몬스터(?:가|를)?\s*복제/.test(src);
+    var rdm = /희귀\s*몬스터(?:가|를)?(?:\s*(\d+)\s*마리가)?\s*복제/.exec(src);
+    f.rareDuplicate = !!rdm;
+    if (rdm && rdm[1]) f.rareDupCount = parseInt(rdm[1], 10);
     m = /희귀\s*몬스터\s*\(?\s*(\d+)\s*(?:[—–~-]\s*\d+\s*)?\)?\s*%\s*증가/.exec(src);
     if (m) f.rarePct = parseInt(m[1], 10);
+
+    // 1.0 지도 속성 범용 효과 패턴 (사전 이름 없이 효과만으로도 추천)
+    f.allMagic = /모든\s*몬스터가\s*마법\s*이상으로\s*등장/.test(src);
+    m = /몬스터\s*레벨\s*\+\s*(\d+)/.exec(src);
+    if (m) f.monsterLevel = parseInt(m[1], 10);
+    m = /희귀\s*몬스터가\s*(?:무작위\s*)?속성(?:\s*부여)?\s*(\d+)\s*개\s*추가\s*보유/.exec(src);
+    if (m) f.rareAffix = parseInt(m[1], 10);
+    f.infiniteRevive = /무한히\s*부활|무한으로?\s*부활|무제한(?:으로)?\s*부활/.test(src);
+    f.nonEquipDrop = /장비\s*대신\s*다른\s*아이템|(?:장비|금화)가?\s*다른\s*아이템(?:으로|을)\s*교체/.test(src);
+    f.hideout = /은신처/.test(src);
+    f.obelisk = /정화의\s*오벨리스크/.test(src);
+    f.greed = /커져가는\s*탐욕/.test(src);
+    m = /무작위\s*경로석\s*속성\s*(\d+)\s*개\s*추가/.exec(src);
+    if (m) f.waystoneModsAdded = parseInt(m[1], 10);
 
     f.corrupted = /타락/.test(src);
     f.vault = /금고/.test(src);
     f.citadel = /성채/.test(src);
     MG_MECH.forEach(function (x) { if (x.rx.test(src)) f[x.key] = true; });
 
+    // ---------- poe2db.tw/kr 1.0 지도 속성 사전 대조 (dict = data/map_mods.json, 선택 인자)
+    var dictHits = [];
+    if (dict && typeof dict === 'object') {
+      var dentries = Array.isArray(dict) ? dict : (Array.isArray(dict.entries) ? dict.entries : null);
+      if (dentries && dentries.length) {
+        function mgClauses(e) {
+          return String(e && e.effect || '').split(/\s+\/\s+|\n|;/).map(function (c) { return c.trim(); })
+            .filter(function (c) { return c.length >= 3; });
+        }
+        var srcLoose = mgNorm(src, true);
+        var cfreq = {}, lfreq = {}, fi, ci, di;
+        for (fi = 0; fi < dentries.length; fi++) {
+          var fcl = mgClauses(dentries[fi]);
+          for (ci = 0; ci < fcl.length; ci++) {
+            var fce = mgNorm(fcl[ci], false), fcll = mgNorm(fcl[ci], true);
+            if (fce.length >= 4) cfreq[fce] = (cfreq[fce] || 0) + 1;
+            if (fcll.length >= 4) lfreq[fcll] = (lfreq[fcll] || 0) + 1;
+          }
+        }
+        var lines = src.split('\n');
+        var lineNorm = [];
+        for (var lni = 0; lni < lines.length; lni++) {
+          var leN = mgNorm(lines[lni], false);
+          if (leN.length >= 4) lineNorm.push({ e: leN, l: mgNorm(lines[lni], true), raw: lines[lni] });
+        }
+        var seenDict = {};
+        for (di = 0; di < dentries.length; di++) {
+          var de = dentries[di];
+          if (!de || !de.name) continue;
+          var nameHit = false, nmNorm = mgNorm(de.name, true);
+          if (nmNorm.length >= 2) {
+            if (/\d/.test(de.name)) nameHit = mgNorm(src, false).indexOf(mgNorm(de.name, false)) >= 0;
+            else nameHit = srcLoose.indexOf(nmNorm) >= 0;
+          }
+          var dcl = mgClauses(de), mcount = 0, total = 0, distinctive = false, li, lj;
+          for (ci = 0; ci < dcl.length; ci++) {
+            var ce = mgNorm(dcl[ci], false);
+            if (ce.length < 4) continue;
+            total++;
+            var chit = false, cf = 0;
+            for (li = 0; li < lineNorm.length && !chit; li++) {
+              var le = lineNorm[li].e;
+              if (ce === le || ce.indexOf(le) >= 0 || le.indexOf(ce) >= 0) { chit = true; cf = cfreq[ce] || 1; }
+            }
+            if (!chit && /\d+\s*[—–~-]\s*\d+/.test(dcl[ci])) {
+              // 범위 수치(예: (20 — 30)개) 항목만 수치 무관 대조 허용 — 다만 입력 수치가 그 범위 안에 있어야 한다
+              var cl = mgNorm(dcl[ci], true);
+              if (cl.length >= 4) {
+                var rnums = (dcl[ci].match(/\d+/g) || []).map(Number);
+                var lo = Math.min.apply(null, rnums), hi = Math.max.apply(null, rnums);
+                for (lj = 0; lj < lineNorm.length && !chit; lj++) {
+                  var ll = lineNorm[lj].l;
+                  if (!(cl === ll || cl.indexOf(ll) >= 0 || ll.indexOf(cl) >= 0)) continue;
+                  var lnums = (lineNorm[lj].raw.match(/\d+/g) || []).map(Number);
+                  var outRange = false;
+                  for (var lk = 0; lk < lnums.length; lk++) { if (lnums[lk] < lo || lnums[lk] > hi) { outRange = true; break; } }
+                  if (outRange) continue;
+                  chit = true; cf = lfreq[cl] || 1;
+                }
+              }
+            }
+            if (chit) { mcount++; if (cf <= 2) distinctive = true; }
+          }
+          if (!nameHit && !(mcount > 0 && distinctive) && mcount < 2) continue;
+          var dkey = de.name + '|' + (de.effect || '');
+          if (seenDict[dkey]) continue;
+          seenDict[dkey] = 1;
+          dictHits.push({
+            name: String(de.name), category: String(de.category || ''), effect: String(de.effect || ''),
+            tags: Array.isArray(de.tags) ? de.tags.slice(0, 6) : [],
+            how: nameHit ? 'name' : 'effect',
+            score: (nameHit ? 100 : 0) + mcount * 10 + (total > 0 && mcount === total ? 5 : 0) - (total - mcount)
+          });
+        }
+        dictHits.sort(function (a, b) { return b.score - a.score; });
+        if (dictHits.length > 6) dictHits.length = 6;
+        dictHits.forEach(function (h) { delete h.score; });
+      }
+    }
+    res.dictMatches = dictHits;
+
     var matched = !!(f.cleansed || f.immuredFury || f.itemRarity != null || f.gold != null || f.expPct != null ||
       f.corrupted || f.vault || f.citadel || f.fracturedLake || f.rareDuplicate || f.rarePct != null ||
-      f.ritual || f.breach || f.expedition || f.deli || f.azmeri || f.shrine);
+      f.allMagic || f.monsterLevel != null || f.rareAffix != null || f.infiniteRevive || f.nonEquipDrop ||
+      f.hideout || f.obelisk || f.greed || f.waystoneModsAdded != null ||
+      f.ritual || f.breach || f.expedition || f.deli || f.azmeri || f.shrine || dictHits.length > 0);
 
     // ---------- 태그 배지 (표시 순서 고정: 정화 → 유폐된 광분 → 골드 → 희귀도 → 경험치 → 금고 → 성채 → 타락 → 콘텐츠)
     if (matched) {
@@ -719,8 +831,22 @@
       if (f.corrupted) { cats.push('corrupted'); tags.push({ key: 'corrupted', label: '타락', tone: 'bad' }); }
       if (f.fracturedLake) { cats.push('fracturedLake'); tags.push({ key: 'fracturedLake', label: '분열된 호수', tone: 'good' }); }
       if (f.fragmentedMirror) { cats.push('fragmentedMirror'); tags.push({ key: 'fragmentedMirror', label: '조각난 거울', tone: 'good' }); }
-      if (f.rareDuplicate) { cats.push('rareDuplicate'); tags.push({ key: 'rareDuplicate', label: '희귀 복제', tone: 'good' }); }
+      if (f.rareDuplicate) { cats.push('rareDuplicate'); tags.push({ key: 'rareDuplicate', label: f.rareDupCount ? '희귀 복제 ×' + f.rareDupCount : '희귀 복제', tone: 'good' }); }
       if (f.rarePct != null) { cats.push('rarePct'); tags.push({ key: 'rarePct', label: '희귀 몬스터 +' + f.rarePct + '%', tone: 'good' }); }
+      if (f.allMagic) { cats.push('allMagic'); tags.push({ key: 'allMagic', label: '전원 마법+', tone: 'good' }); }
+      if (f.monsterLevel != null) { cats.push('monsterLevel'); tags.push({ key: 'monsterLevel', label: '몬스터 레벨 +' + f.monsterLevel, tone: 'good' }); }
+      if (f.rareAffix != null) { cats.push('rareAffix'); tags.push({ key: 'rareAffix', label: '희귀 속성 +' + f.rareAffix, tone: 'good' }); }
+      if (f.infiniteRevive) { cats.push('infiniteRevive'); tags.push({ key: 'infiniteRevive', label: '무한 부활', tone: 'good' }); }
+      if (f.nonEquipDrop) { cats.push('nonEquipDrop'); tags.push({ key: 'nonEquipDrop', label: '장비 외 드롭', tone: 'info' }); }
+      if (f.hideout) { cats.push('hideout'); tags.push({ key: 'hideout', label: '은신처', tone: 'good' }); }
+      if (f.obelisk) { cats.push('obelisk'); tags.push({ key: 'obelisk', label: '정화의 오벨리스크', tone: 'info' }); }
+      if (f.greed) { cats.push('greed'); tags.push({ key: 'greed', label: '커져가는 탐욕', tone: 'warn' }); }
+      if (f.waystoneModsAdded != null) { cats.push('waystoneModsAdded'); tags.push({ key: 'waystoneModsAdded', label: '경로석 속성 +' + f.waystoneModsAdded, tone: 'info' }); }
+      dictHits.forEach(function (h) {
+        var dl = (h.name === h.category || !h.category) ? h.name : h.name + ' · ' + h.category;
+        var dup = tags.some(function (t) { return t.label === dl || t.label === h.name; });
+        if (!dup) { cats.push('dict'); tags.push({ key: 'dict', label: dl, tone: 'dict' }); }
+      });
       MG_MECH.forEach(function (x) {
         if (!f[x.key]) return;
         cats.push(x.key);
@@ -797,6 +923,66 @@
       ws.priority = ['몬스터 희귀도', '몬스터 효율', '무리 규모'];
       ws.avoid = ['부활 0', '최대 저항 감소 · 관통 · 회복량 감소'];
       ws.advice = '타락 속성 주의 — 사망 시 지도 증발, 6모드+·저항 풀캡 확인 후 진입.';
+    } else if (f.allMagic) {
+      ws.tier = 'T15';
+      ws.mods = '6모드+ (서판 3슬롯 개방)';
+      ws.priority = ['무리 규모', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0', '치명타 · 관통'];
+      ws.advice = '`전원 마법+` 꿀맵 — 몬스터가 전부 마법 이상이라 경험치·드롭·마법 몬스터 희귀도가 함께 오릅니다. 경로석은 `무리 규모 · 몬스터 효율 · 아이템 희귀도` 6모드+로, 아틀라스 `영겁의 오염`(마법 몬스터 110% 증폭)과 시너지!';
+    } else if (f.infiniteRevive) {
+      ws.tier = 'T15';
+      ws.mods = '8모드 (타락 포함 풀모드)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 횟수 감소'];
+      ws.advice = '`무한 부활` — 죽어도 계속 부활하니 부담 없이 고티어·고위험 8모드 경로석을 투입해도 됩니다! 지도 완료 조건만 확인.';
+    } else if (f.rareAffix != null) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0', '치명타', '추가 카오스'];
+      ws.advice = '`희귀 속성 +' + f.rareAffix + '` — 희귀 몬스터가 속성을 더 달고 나와 효율·희귀도↑, 단 난이도도 올라가 저항 풀캡·`부활 0` 주의.';
+    } else if (f.hideout) {
+      ws.tier = 'T15 (싼 것)';
+      ws.mods = '6모드 이상이면 서판 3슬롯';
+      ws.priority = ['아이템 희귀도 (있으면 좋음)', '몬스터 효율', '무리 규모'];
+      ws.avoid = ['비싼 4카+ 경로석'];
+      ws.advice = '`은신처` 맵 — 전멸시키면 개인 은신처가 해금됩니다. 싼 경로석으로 돌고, 이미 해금한 은신처면 가볍게.';
+    } else if (f.nonEquipDrop) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 효율', '무리 규모', '아이템 희귀도'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '`장비 외 드롭` — 장비 대신 화폐·특수 아이템이 떨어지는 맵! 화폐/특수 아이템 파밍 전용으로 쓰고 장비 파밍 맵과 분리하세요.';
+    } else if (f.obelisk) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '`정화의 오벨리스크` — 정화된 지역의 추가 효과. 정화된 몬스터 무리·`분열의 오브` 파밍과 함께.';
+    } else if (f.greed) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0', '치명타', '추가 카오스'];
+      ws.advice = '`커져가는 탐욕` — 플레이어 디벞이 붙는 맵, 위험 옵션과 겹치면 피하기.';
+    } else if (f.monsterLevel != null) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '`몬스터 레벨 +' + f.monsterLevel + '` — 고티어 베이스·상위 드롭 파밍 구간. 레벨이 오를수록 상위 베이스 아이템이 나옵니다.';
+    } else if (f.expPct != null && f.expPct > 0) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '`경험치 +' + f.expPct + '%` — 레벨업 꿀맵! `아이템 희귀도 · 몬스터 희귀도`를 같이 챙겨 경험치와 드롭을 동시에.';
+    } else if (f.waystoneModsAdded != null) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '`무작위 경로석 속성 +' + f.waystoneModsAdded + '` — 경로석에 무작위 속성이 더 붙는 맵.';
     } else if (!matched) {
       ws.tier = 'T15';
       ws.mods = '6모드 이상 (서판 3슬롯 개방)';
@@ -830,6 +1016,14 @@
     }
     if (f.citadel) {
       standard.push({ name: '남는 서판 3장 (비싼 서판은 아끼기)', detail: '성채 핵심은 `경로석 출현 확률 135%+` 경로석' });
+    }
+    if (f.allMagic) {
+      standard.push({ name: '무리 규모 · 몬스터 효율 서판 ×3', detail: '`무리 규모`·`몬스터 효율`·`희귀 몬스터 수` 위주 서판 3장 — 마법 몬스터가 많을수록 경험치·드롭 이득' });
+      alt.push({ name: '의식 / 균열 서판 ×3', detail: '이미 찍힌 콘텐츠 서판 3장으로 대체 — 마법 몬스터 밀도↑' });
+    } else if (f.infiniteRevive) {
+      standard.push({ name: '고위험 8모드용 서판 ×3', detail: '`몬스터 희귀도`·`몬스터 효율`·`무리 규모` 위주 3장 — 부활 부담이 없으니 비싼 서판도 아낌없이' });
+    } else if (f.rareAffix != null) {
+      standard.push({ name: '희귀 몬스터 수 · 몬스터 희귀도 서판 ×3', detail: '`희귀 몬스터 수` 25~35%↑ · `몬스터 희귀도` 15~20%↑ — 희귀 속성 몬스터가 많을수록 이득' });
     }
     var primary = standard.length > 0;
     MG_MECH.forEach(function (x) {
@@ -872,7 +1066,7 @@
     }
     if (f.expPct != null) {
       if (f.expPct < 0) addTip('warn', '경험치 획득 ' + mgSigned(f.expPct) + '% — 레벨업 포기 · 드롭/파밍 전용 (부캐/레벨 여유 시 권장)');
-      else if (f.expPct > 0) addTip('tip', '경험치 획득 ' + mgSigned(f.expPct) + '% — 레벨업에 보너스');
+      else if (f.expPct > 0) addTip('tip', '경험치 획득 ' + mgSigned(f.expPct) + '% — 레벨업 꿀맵!');
     }
     if (f.vault) {
       addTip('tip', '경로석 자체에 금고 전용 옵션·매찬 미적용 — 싼 T15 넣고 맵 안에서 `연구자`·`화려한`·`보석 상인`·`지도제작자` 금고에 직접 `연금술 → 엑잘` 크래프팅!');
@@ -885,6 +1079,28 @@
       addTip('info', '구리의 성채=빛바랜 위기 조각 · 철의 성채=고대 위기 조각 · 돌의 성채=풍화된 위기 조각 (15등급 이상 경로석 진입)');
     }
     if (f.corrupted) addTip('warn', '타락 지역 — 타락 속성 주의, 6모드+ 및 사망 주의 (`부활 0`이면 지도 증발)');
+    if (f.allMagic) {
+      addTip('tip', '`전원 마법+` — 마법 이상 몬스터만 등장해 경험치·드롭·마법 몬스터 희귀도↑ 꿀맵!');
+      addTip('tip', '아틀라스 `영겁의 오염` — `마법 몬스터 110% 증폭`·`몬스터 속성 하나당 마법 몬스터가 떨어뜨리는 아이템 희귀도 5% 증가`·`방사능 노출 선도자 서판` 발견 (poe2db 1.0 실존 노드)');
+    }
+    if (f.monsterLevel != null) addTip('tip', '`몬스터 레벨 +' + f.monsterLevel + '` — 고티어 베이스·상위 드롭 파밍 구간');
+    if (f.rareAffix != null) {
+      addTip('tip', '`희귀 속성 +' + f.rareAffix + '` — 희귀 몬스터가 무작위 속성을 추가로 보유해 효율·희귀도↑');
+      addTip('warn', '희귀 몬스터가 속성을 더 달고 나와 난이도↑ — 저항 풀캡·`부활 0` 주의');
+    }
+    if (f.infiniteRevive) {
+      addTip('tip', '`무한히 부활` — 부담 없이 고티어·고위험 8모드 경로석 투입 가능!');
+      addTip('info', '단, 부활 횟수 소모 옵션·지도 완료 조건은 확인하고 진입');
+    }
+    if (f.nonEquipDrop) addTip('tip', '`장비 외 드롭` — 장비 대신 화폐·특수 아이템이 떨어지는 맵! 화폐/특수 아이템 파밍용으로 분리');
+    if (f.hideout) {
+      addTip('tip', '`은신처` — 지역의 적을 전멸시키면 개인 은신처 해금!');
+      addTip('info', '이미 해금한 은신처라면 싼 경로석으로 가볍게');
+    }
+    if (f.obelisk) addTip('tip', '`정화의 오벨리스크` — 정화된 지역 추가 효과, 정화된 몬스터 무리·`분열의 오브` 파밍과 함께');
+    if (f.greed) addTip('warn', '`커져가는 탐욕` — 플레이어가 보유하는 디벞, 위험 옵션과 겹치면 주의');
+    if (f.waystoneModsAdded != null) addTip('tip', '`무작위 경로석 속성 +' + f.waystoneModsAdded + '` — 경로석에 무작위 속성이 추가되는 맵');
+    if (dictHits.length) addTip('info', '📖 poe2db 1.0 사전 매칭 — ' + dictHits.map(function (h) { return '`' + h.name + '` (' + h.category + ')'; }).join(' · '));
     MG_MECH.forEach(function (x) { if (f[x.key]) addTip('tip', MG_MECH_TIP[x.key]); });
     if (!matched) {
       addTip('info', '지도 특성 문구를 그대로 붙여넣으면 정화·골드·희귀도·경험치·금고·성채·타락·콘텐츠를 자동으로 분류해 드려요');
@@ -910,6 +1126,17 @@
     else if (irPos) { label = '아이템 희귀도 맵'; tone = 'info'; }
     else if (f.gold != null && f.gold > 0) { label = '골드 리필 맵'; tone = 'info'; }
     else if (f.immuredFury) { label = '유폐된 광분 — 정화 보스'; tone = 'good'; }
+    else if (f.allMagic) { label = '전원 마법+ — 경험치·드롭·마법 몬스터 희귀도↑ 꿀맵'; tone = 'good'; }
+    else if (f.infiniteRevive) { label = '무한 부활 — 고위험 8모드 가능'; tone = 'good'; }
+    else if (f.rareAffix != null) { label = '희귀 속성 +' + f.rareAffix + ' — 효율·희귀도↑ (난이도 주의)'; tone = 'good'; }
+    else if (f.hideout) { label = '은신처 — 전멸 시 개인 은신처 해금'; tone = 'good'; }
+    else if (f.nonEquipDrop) { label = '장비 외 드롭 — 화폐/특수 파밍'; tone = 'info'; }
+    else if (f.monsterLevel != null) { label = '몬스터 레벨 +' + f.monsterLevel + ' — 고티어 파밍'; tone = 'info'; }
+    else if (f.expPct != null && f.expPct > 0) { label = '경험치 +' + f.expPct + '% — 레벨업 꿀맵'; tone = 'good'; }
+    else if (f.obelisk) { label = '정화의 오벨리스크 — 정화 추가 효과'; tone = 'info'; }
+    else if (f.greed) { label = '커져가는 탐욕 — 주의'; tone = 'warn'; }
+    else if (f.waystoneModsAdded != null) { label = '경로석 속성 +' + f.waystoneModsAdded + ' — 추가 경로석 속성'; tone = 'info'; }
+    else if (res.dictMatches.length) { label = '사전 매칭 — ' + res.dictMatches[0].name + (res.dictMatches.length > 1 ? ' 외 ' + (res.dictMatches.length - 1) : ''); tone = 'info'; }
     else {
       var mechNames = [];
       MG_MECH.forEach(function (x) { if (f[x.key]) mechNames.push(x.label); });

@@ -1591,6 +1591,27 @@
 
   // 🧭 지도 특성 → 추천 세팅 (waystone.js analyzeMapGuide)
   var mgTimer = null;
+  var mgDict = null, mgDictLoading = null;
+
+  // poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json)을 한 번만 비동기로 불러온다 — 실패해도 패턴 분석만으로 동작
+  function mgLoadDict() {
+    if (mgDict) return Promise.resolve(mgDict);
+    if (mgDictLoading) return mgDictLoading;
+    if (typeof fetch !== 'function' || typeof Promise === 'undefined') return Promise.resolve(null);
+    mgDictLoading = fetchJSON(DATA + 'map_mods.json', true).then(function (d) {
+      if (d && Array.isArray(d.entries)) { mgDict = d; return d; }
+      return null;
+    }).catch(function () { return null; });
+    return mgDictLoading;
+  }
+
+  function mgEnsureDict() {
+    if (mgDict || mgDictLoading) return;
+    mgLoadDict().then(function (d) {
+      var ta = $('mapGuideInput');
+      if (d && ta && ta.value) mgRender();
+    });
+  }
 
   function mgRich(s) {
     return esc(s).replace(/`([^`]+)`/g, '<b class="mgEm">$1</b>');
@@ -1615,6 +1636,19 @@
     h += '<div class="mgHead"><span class="mgVerdict ' + esc(r.verdict.tone) + '">' + mgRich(r.verdict.label) + '</span><span class="mgTags">';
     r.tags.forEach(function (t) { h += '<span class="mgTag ' + esc(t.tone) + '">' + esc(t.label) + '</span>'; });
     h += '</span></div>';
+    var dm = r.dictMatches || [];
+    if (dm.length) {
+      h += '<div class="mgBlock mgDictBlock"><div class="mgBlockTitle">📖 poe2db 1.0 사전 매칭</div>';
+      dm.forEach(function (d) {
+        h += '<div class="mgDict"><span class="mgDictCat">' + esc(d.category) + '</span>' +
+          '<b class="mgDictName">' + esc(d.name) + '</b>';
+        if (d.tags && d.tags.length) {
+          h += '<span class="mgDictTags">' + d.tags.map(function (t) { return '<span class="mgTag info">' + esc(t) + '</span>'; }).join('') + '</span>';
+        }
+        h += '<div class="mgDictEffect">' + esc(d.effect) + '</div></div>';
+      });
+      h += '</div>';
+    }
     var w = r.waystone || {};
     h += '<div class="mgBlock"><div class="mgBlockTitle">⚔️ 추천 경로석</div>';
     h += '<div class="mgTier">' + esc((w.tier || '') + (w.mods ? ' · ' + w.mods : '')) + '</div>';
@@ -1638,9 +1672,10 @@
   function mgRender() {
     var W = wsW();
     var out = $('mapGuideOut'); if (!W || !out) return;
+    mgEnsureDict();
     var ta = $('mapGuideInput');
     var text = ta ? ta.value : '';
-    var r = W.analyzeMapGuide(text);
+    var r = W.analyzeMapGuide(text, mgDict);
     if (r.empty) {
       out.innerHTML = '<p class="wsHint">지도 특성을 붙여넣고 <b>🧭 분석하기</b>를 누르면 여기에 <b>추천 경로석 · 서판 3장 · 주의점</b>이 나와요. (인게임 아틀라스 지도 노드 설명을 그대로 복사·붙여넣기)</p>';
       return;
@@ -1769,6 +1804,7 @@
     });
 
     wsRender(); wsRenderRules(); wsRenderResults(); mgRender();
+    mgLoadDict();
     try { if (typeof location !== 'undefined' && /waystone/.test(location.hash || '')) wsShow('waystone'); } catch (e) {}
   }
 

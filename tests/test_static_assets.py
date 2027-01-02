@@ -2,7 +2,8 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(지도 특성 추천 + 정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v8으로 올라갔는지(이전 v7·v6·v5·v4·v3·v2 삭제)
+- sw.js 캐시 버전이 v9으로 올라갔는지(이전 v8·v7·v6·v5·v4·v3·v2 삭제)
+- poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json) 구조와 앱 연동(map_mods.json fetch·mgDict·사전 매칭 렌더)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
@@ -69,15 +70,17 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v8(self):
+    def test_sw_cache_version_bumped_to_v9(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v8", sw)
-        self.assertIn("dlrjs-data-v8", sw)
-        for old in ("v7", "v6", "v5", "v4", "v3", "v2"):
+        self.assertIn("dlrjs-shell-v9", sw)
+        self.assertIn("dlrjs-data-v9", sw)
+        for old in ("v8", "v7", "v6", "v5", "v4", "v3", "v2"):
             self.assertNotIn("dlrjs-shell-" + old, sw)
             self.assertNotIn("dlrjs-data-" + old, sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
         self.assertIn("'./waystone.js'", sw)
+        # 🧭 지도 속성 사전도 정적 자산으로 캐시 목록에 포함
+        self.assertIn("'./data/map_mods.json'", sw)
 
     def test_rank_table_sortable_columns_incl_ex_and_fee(self):
         """현재 DIV·현재 CH·현재 EX·수수료(골드) 헤더가 정렬 가능(data-sort)하고, EX 컬럼이 추가됐는지."""
@@ -206,6 +209,51 @@ class StaticAssetsTest(unittest.TestCase):
         css = read("style.css")
         for needle in ['.mapGuideCard', '.mgInput', '.mgExBtn', '.mgRes', '.mgVerdict', '.mgTag',
                        '.mgBlock', '.mgChip', '.mgTab', '.mgTips', '.mgEm']:
+            self.assertIn(needle, css, "style.css 에 %s 스타일이 있어야 한다" % needle)
+
+    def test_map_mod_dictionary_assets(self):
+        """poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json) 구조와 waystone.js·app.js·style.css 연동."""
+        import json
+        d = json.loads(read("data/map_mods.json"))
+        self.assertIn("updatedAt", d)
+        self.assertIn("source", d)
+        self.assertIn("poe2db.tw", d["source"])
+        entries = d["entries"]
+        self.assertGreaterEqual(len(entries), 150)
+        names = set()
+        for e in entries:
+            self.assertIsInstance(e.get("name"), str)
+            self.assertIsInstance(e.get("category"), str)
+            self.assertIsInstance(e.get("effect"), str)
+            self.assertTrue(e["name"].strip() and e["effect"].strip())
+            self.assertIsInstance(e.get("tags"), list)
+            names.add(e["name"])
+        # 1.0 신규 지도 콘텐츠·지도 전설·고유 지도·정화됨·은신처의 실제 항목
+        for nm in ["비전 떼", "활력 넘치는 군대", "힘이 되는 전투", "심화 교육", "전문적인 군대", "전우들",
+                   "추가적인 기법", "불멸의 조각", "분열된 호수", "때묻지 않은 낙원", "정화의 오벨리스크",
+                   "커져가는 탐욕", "유폐된 광분", "은신처"]:
+            self.assertIn(nm, names, "map_mods.json 에 %s 가 있어야 한다" % nm)
+        cats = {e["category"] for e in entries}
+        for c in ["지도 전설", "지도 콘텐츠", "고유 지도", "정화됨", "은신처"]:
+            self.assertIn(c, cats)
+        raw = read("data/map_mods.json")
+        for banned in ["머나먼 거리에서", "추가 정화된 무리", "DNT"]:
+            self.assertNotIn(banned, raw, "map_mods.json 에 %s 는 넣지 않는다" % banned)
+
+        # waystone.js: 선택 인자 dict + dictMatches + 범용 패턴 태그
+        ws = read("waystone.js")
+        for needle in ["function analyzeMapGuide(text, dict)", "dictMatches", "mgNorm",
+                       "전원 마법+", "무한 부활", "장비 외 드롭", "희귀 속성 +", "몬스터 레벨 +",
+                       "은신처", "영겁의 오염", "경험치 ", "레벨업 꿀맵"]:
+            self.assertIn(needle, ws, "waystone.js 에 %s 가 있어야 한다" % needle)
+        # app.js: map_mods.json 1회 비동기 fetch → mgDict → analyzeMapGuide(text, mgDict)
+        js = read("app.js")
+        for needle in ["mgLoadDict", "mgEnsureDict", "mgDict", "map_mods.json", "analyzeMapGuide(text, mgDict)",
+                       "dictMatches", "mgDictBlock", "사전 매칭"]:
+            self.assertIn(needle, js, "app.js 에 %s 연동이 있어야 한다" % needle)
+        # style.css: 사전 매칭 결과 카드
+        css = read("style.css")
+        for needle in [".mgTag.dict", ".mgDictBlock", ".mgDictCat", ".mgDictName", ".mgDictEffect"]:
             self.assertIn(needle, css, "style.css 에 %s 스타일이 있어야 한다" % needle)
 
     def test_existing_features_untouched_in_html(self):
