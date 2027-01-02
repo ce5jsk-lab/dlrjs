@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2027-01-02T12:10:00+09:00",
+  "updatedAt": "2027-01-02T12:11:00+09:00",
   "note": "승권·제리·톰 배틀 및 보유 종목 (공개 저장소, 실거래 체결가·골드 수수료 별도)",
   "items": [
     {
@@ -86,10 +86,10 @@
       "qty": 1,
       "buyCurrency": "CH",
       "buyUnit": 471,
-      "buyNote": "1개 ← 471CH 매수 대기 (26D→465CH 환전 · 골드 74,400G, 별도 475CH 1개 대기 중)",
+      "buyNote": "1개 ← 471CH 매수 체결 완료 (2027-01-02 · 26D→465CH 환전 · 골드 74,400G, 별도 475CH 1개 대기 중)",
       "targetCurrency": "DIV",
       "targetUnit": 34,
-      "targetNote": "1개 → 34D 목표",
+      "targetNote": "1개 → 34D 매도 대기 (+7.7D / +29.3% 목표)",
       "status": "holding",
       "openedAt": "2027-01-02T12:09:00+09:00"
     }
