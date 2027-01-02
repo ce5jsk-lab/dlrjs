@@ -379,3 +379,53 @@ footer{margin-top:24px;padding-top:10px;border-top:1px solid #23262d}
  .recCard .rec-flow{font-size:12px}
  .recCard .rec-pnl{font-size:12.5px}
 }
+
+/* ---------- 🧭 지도 특성 → 추천 세팅 (🗺️ 경로석 탭) ---------- */
+.mapGuideCard{border-color:#2f4d7a;background:#151a22}
+.mgInput{min-height:92px}
+.mgRow{margin:8px 0}
+.mgExBtn{font-size:12.5px;padding:4px 10px;border-radius:14px;background:#1a1d24;color:#cbd5e1}
+.mgExBtn:hover{background:#24304a;color:#fff}
+.mgOut{margin-top:8px}
+.mgRes{background:#12151a;border:1px solid #2b303b;border-radius:10px;padding:10px 12px}
+.mgHead{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-bottom:8px}
+.mgVerdict{display:inline-block;padding:3px 10px;border-radius:12px;font-weight:800;font-size:13.5px;border:1px solid #3a3f4a;background:#1e2128;color:#cbd5e1;white-space:nowrap}
+.mgVerdict.good{background:#173b2c;border-color:#2f6b45;color:#7be495}
+.mgVerdict.warn{background:#3a2f12;border-color:#6b5518;color:#ffd479}
+.mgVerdict.bad{background:#3a1c1c;border-color:#7a3232;color:#ff8a8a}
+.mgVerdict.info{background:#23324a;border-color:#3a5a8a;color:#bcd7ff}
+.mgTags{display:flex;gap:5px;flex-wrap:wrap}
+.mgTag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:700;border:1px solid #3a3f4a;background:#1e2128;color:#9ab;white-space:nowrap}
+.mgTag.good{background:#173b2c;border-color:#2f6b45;color:#8ce8a3}
+.mgTag.warn{background:#3a2f12;border-color:#6b5518;color:#ffd479}
+.mgTag.bad{background:#3a1c1c;border-color:#7a3232;color:#ff8a8a}
+.mgTag.info{background:#23324a;border-color:#3a5a8a;color:#bcd7ff}
+.mgBlock{background:#171a20;border:1px solid #262b35;border-radius:8px;padding:7px 10px;margin-top:7px}
+.mgBlockTitle{font-size:12px;font-weight:700;color:#9ab;margin-bottom:4px}
+.mgTier{font-size:14px;font-weight:800;color:#fff;margin:1px 0 5px}
+.mgLine{display:flex;align-items:flex-start;gap:4px 6px;flex-wrap:wrap;margin:3px 0;font-size:12.5px}
+.mgLab{color:#889;font-size:11.5px;min-width:52px;padding-top:2px}
+.mgChip{display:inline-block;padding:1px 8px;border-radius:10px;background:#1e2128;border:1px solid #3a3f4a;color:#cbd5e1;font-size:12px}
+.mgChip.want{background:#173b2c;border-color:#2f6b45;color:#8ce8a3}
+.mgChip.avoid{background:#2a1c1c;border-color:#5a3030;color:#ffb3b3}
+.mgAdvice{font-size:12.5px;color:#dbe3ee;line-height:1.5;margin-top:5px}
+.mgTab{display:flex;gap:3px 7px;align-items:baseline;flex-wrap:wrap;font-size:12.5px;margin:4px 0;line-height:1.45}
+.mgRole{display:inline-block;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:700;background:#23324a;border:1px solid #3a5a8a;color:#bcd7ff;white-space:nowrap}
+.mgRole.alt{background:#2a2a1c;border-color:#5a5522;color:#e8c66a}
+.mgTab b{color:#fff;white-space:nowrap}
+.mgTabDetail{color:#9ab}
+.mgTips{list-style:none;margin:0;padding:0}
+.mgTips li{font-size:12.5px;line-height:1.5;padding:3px 0 3px 15px;position:relative;color:#dbe3ee}
+.mgTips li::before{content:'·';position:absolute;left:4px;color:#889}
+.mgTips li.warn{color:#ffd479}
+.mgTips li.warn::before{content:'⚠';left:0;color:#ffd479;font-size:11px}
+.mgTips li.info{color:#bcd7ff}
+.mgEm{color:#fff;font-weight:700;background:#1e2430;border-radius:4px;padding:0 3px}
+.mgNote{color:#889;font-size:11.5px;margin-top:7px;line-height:1.45}
+@media (max-width:768px){
+ .mgInput{min-height:84px;font-size:12.5px}
+ .mgExBtn{min-height:32px}
+ .mgTier{font-size:13.5px}
+ .mgLab{min-width:0;flex:0 0 100%;padding-top:0}
+ .mgTab b{white-space:normal}
+}

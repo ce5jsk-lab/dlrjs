@@ -581,6 +581,286 @@
     return out;
   }
 
+  // ================================================================ 🧭 지도 특성 → 추천 세팅 (아틀라스 지도 노드 설명 → 경로석 · 서판 3장 · 주의점)
+  // PoE2 1.0에서 확인한 정식 한국어 표기만 사용한다. (구버전 · 미사용 아틀라스 노드 이름은 넣지 않는다)
+  //  - 아틀라스: `땅 치유하기`(정화된 몬스터 분열의 오브 드롭↑ + 정화된 몬스터 무리 +8),
+  //    `정화된 자의 선물`(성소 / 소환의 원 / 아즈메리 혼백 선택), `적의 보물`, `공생하는 금고들`
+  //  - 정화: `지역에 정화된 몬스터 무리 (20~30)개 추가 등장`, `분열의 오브`, `유폐된 광분`
+  //  - 서판: `심연 서판`(희귀 몬스터 수 25~35%↑ · 몬스터 희귀도 15~20%↑ · `심연의 나락 도달 확률` 18~20%)
+  var MAP_GUIDE_EXAMPLES = [
+    {
+      id: 'cleansed-rarity', name: '정화 22무리 · 희귀도 +95% · 경험치 -75%',
+      text: ['지역에 정화된 몬스터 무리 22개 추가 등장',
+        '지도 내 경험치 획득 75% 감소',
+        '발견하는 아이템 희귀도 95% 증가',
+        '금빛 영광의 틈새로 어둠이 스며 나옵니다.'].join('\n')
+    },
+    {
+      id: 'cleansed-gold', name: '정화 29무리 · 골드 +142%',
+      text: ['이 지역에서 발견하는 골드 142% 증가',
+        '지역에 정화된 몬스터 무리 29개 추가 등장',
+        '이 물은 그로부터 자양분을 얻는 영혼들을 삼켜 버립니다.'].join('\n')
+    },
+    {
+      id: 'vault', name: '금고 3개',
+      text: ['지도에 금고 3개 추가 등장'].join('\n')
+    },
+    {
+      id: 'citadel', name: '성채',
+      text: ['철의 성채', '지역 몬스터 레벨 +1'].join('\n')
+    }
+  ];
+
+  // 추가 콘텐츠 키워드 감지 (복수 동시 감지)
+  var MG_MECH = [
+    { key: 'ritual',     label: '의식',       rx: /의식/ },
+    { key: 'breach',     label: '균열',       rx: /균열/ },
+    { key: 'expedition', label: '탐험',       rx: /탐험/ },
+    { key: 'deli',       label: '환영',       rx: /환영/ },
+    { key: 'azmeri',     label: '아즈메리 혼백', rx: /아즈메리\s*혼백/ },
+    { key: 'shrine',     label: '성소',       rx: /성소/ }
+  ];
+  var MG_MECH_TABLET = {
+    ritual:     { name: '의식 서판 ×3', detail: '`신념의 자유` + 징조 확률↑·보류 비용↓ 일반 2장 (`인내하는 헌신`과 합치면 보류 비용 0)' },
+    breach:     { name: '균열 서판 ×2 + 환영 서판 ×1', detail: '안정화 시 추가 희귀 몬스터 · 희귀 균열 몬스터 위주 (`위험의 순간` 노드)' },
+    expedition: { name: '탐험 서판 ×3', detail: '지도에 탐험 등장 — 고가 유적만 선별 폭발, 이동 경로에 다른 콘텐츠로 보완' },
+    deli:       { name: '환영 서판 ×1~2', detail: '`심연 서판 2장 + 환영 서판 1장` 조합 — 환영 200% 구간은 사망 주의' },
+    azmeri:     { name: '아즈메리 혼백 서판', detail: '`지도에 아즈메리 혼백 1개 추가 등장` 옵션' },
+    shrine:     { name: '성소 서판', detail: '`지도에 성소 1개 추가 등장` 옵션' }
+  };
+  var MG_MECH_TIP = {
+    ritual:     '`의식` — 수익 대부분은 제단 리롤에서 나오는 `징조`·고유템 (바닥 드롭 생카는 기대값이 낮음); 좁은 원 안 사망 주의',
+    breach:     '`균열` — 게이지 100% 뒤엔 잡몹 추가 이득이 없어 희귀 몹·보스만 챙기기',
+    expedition: '`탐험` — 탐험 일지로 대탐험을 열고 고가 유적만 선별 폭발, 이동 경로에 다른 콘텐츠로 저점 수익 보완',
+    deli:       '`환영` — 200% 구간은 사망 위험, 거울 안 몹 밀집·저항 확인',
+    azmeri:     '`아즈메리 혼백` — 혼백의 손길에 닿은 몬스터 처치 시 혼백 강화 50%↑; `정화된 자의 선물`에서 `아즈메리 혼백` 선택 시 확률 100%↑·`성스러운 혼백` 확률 100%↑',
+    shrine:     '`성소` — `정화된 자의 선물`에서 `성소` 선택 시 성소 확률 100%↑·버프 효과 50%↑·25% 확률 추가 효과 1개'
+  };
+
+  /** "증가/감소" 부호를 붙인 수치 문자열: 142 → '+142', -75 → '-75' */
+  function mgSigned(n) { return (n > 0 ? '+' : '') + n; }
+
+  /**
+   * analyzeMapGuide(text) — 인게임 아틀라스 지도 노드 설명을 규칙 기반으로 읽어 추천 세팅을 만든다.
+   * 반환: { empty, input, tags:[{key,label,tone}], categories:[key], facts:{...},
+   *         verdict:{label,tone}, waystone:{tier,mods,priority[],avoid[],advice},
+   *         tablets:{standard:[{name,detail}], alt:[{name,detail}]}, tips:[{tone,text}] }
+   * tone: good | warn | bad | info | neutral
+   */
+  function analyzeMapGuide(text) {
+    var raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+    var src = raw.replace(/[ \t]+/g, ' ').trim();
+    var res = {
+      empty: !src, input: src,
+      tags: [], categories: [],
+      facts: {
+        cleansed: false, cleansedPacks: null, immuredFury: false,
+        itemRarity: null, gold: null, expPct: null,
+        corrupted: false, vault: false, citadel: false,
+        ritual: false, breach: false, expedition: false, deli: false, azmeri: false, shrine: false
+      },
+      verdict: { label: '지도 특성을 붙여넣어 주세요', tone: 'neutral' },
+      waystone: { tier: '', mods: '', priority: [], avoid: [], advice: '' },
+      tablets: { standard: [], alt: [] },
+      tips: []
+    };
+    if (res.empty) return res;
+
+    var f = res.facts, tags = res.tags, cats = res.categories, tips = res.tips;
+    function addTip(tone, t) { tips.push({ tone: tone, text: t }); }
+
+    // ---------- 키워드 · 수치 파싱 (복수 동시 감지)
+    f.cleansed = /정화된\s*몬스터\s*무리|정화됨|정화된\s*지역/.test(src);
+    var mp = /정화된\s*몬스터\s*무리\s*(\d+)\s*개/.exec(src);
+    if (f.cleansed && mp) f.cleansedPacks = parseInt(mp[1], 10);
+    f.immuredFury = /유폐된\s*광분/.test(src);
+
+    var m = /(?:발견하는\s*)?아이템의?\s*희귀도\s*(\d+)\s*%\s*(증가|감소)/.exec(src);
+    if (m) f.itemRarity = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
+    m = /발견하는\s*골드\s*(\d+)\s*%\s*(증가|감소)/.exec(src);
+    if (m) f.gold = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
+    m = /경험치\s*획득(?:량)?\s*(\d+)\s*%\s*(감소|증가)/.exec(src);
+    if (m) f.expPct = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
+
+    f.corrupted = /타락/.test(src);
+    f.vault = /금고/.test(src);
+    f.citadel = /성채/.test(src);
+    MG_MECH.forEach(function (x) { if (x.rx.test(src)) f[x.key] = true; });
+
+    var matched = !!(f.cleansed || f.immuredFury || f.itemRarity != null || f.gold != null || f.expPct != null ||
+      f.corrupted || f.vault || f.citadel || f.ritual || f.breach || f.expedition || f.deli || f.azmeri || f.shrine);
+
+    // ---------- 태그 배지 (표시 순서 고정: 정화 → 유폐된 광분 → 골드 → 희귀도 → 경험치 → 금고 → 성채 → 타락 → 콘텐츠)
+    if (matched) {
+      if (f.cleansed) { cats.push('cleansed'); tags.push({ key: 'cleansed', label: '정화됨' + (f.cleansedPacks != null ? ' · ' + f.cleansedPacks + '무리' : ''), tone: 'good' }); }
+      if (f.immuredFury) { cats.push('immuredFury'); tags.push({ key: 'immuredFury', label: '유폐된 광분', tone: 'warn' }); }
+      if (f.gold != null) { cats.push('gold'); tags.push({ key: 'gold', label: '골드 ' + mgSigned(f.gold) + '%', tone: f.gold >= 0 ? 'warn' : 'bad' }); }
+      if (f.itemRarity != null) { cats.push('itemRarity'); tags.push({ key: 'itemRarity', label: '희귀도 ' + mgSigned(f.itemRarity) + '%', tone: f.itemRarity >= 0 ? 'info' : 'bad' }); }
+      if (f.expPct != null) { cats.push('exp'); tags.push({ key: 'exp', label: '경험치 ' + mgSigned(f.expPct) + '%', tone: f.expPct < 0 ? 'warn' : 'good' }); }
+      if (f.vault) { cats.push('vault'); tags.push({ key: 'vault', label: '금고', tone: 'info' }); }
+      if (f.citadel) { cats.push('citadel'); tags.push({ key: 'citadel', label: '성채', tone: 'warn' }); }
+      if (f.corrupted) { cats.push('corrupted'); tags.push({ key: 'corrupted', label: '타락', tone: 'bad' }); }
+      MG_MECH.forEach(function (x) {
+        if (!f[x.key]) return;
+        cats.push(x.key);
+        tags.push({ key: x.key, label: x.label, tone: 'info' });
+      });
+    } else {
+      tags.push({ key: 'none', label: '일반 지도', tone: 'neutral' });
+    }
+
+    // ---------- 추천 경로석
+    var ws = res.waystone;
+    var irPos = f.itemRarity != null && f.itemRarity > 0;
+    if (f.vault) {
+      ws.tier = 'T15 (싼 것)';
+      ws.mods = '6모드 이상이면 서판 3슬롯';
+      ws.priority = ['아이템 희귀도 (있으면 좋음)', '무리 규모', '몬스터 효율'];
+      ws.avoid = ['비싼 4카+ 경로석', '경로석 출현 확률 135%+ (성채용)'];
+      ws.advice = '싼 T15 경로석 하나 넣고, 맵 안에서 금고 상자에 직접 `연금술 → 엑잘` 크래프팅!';
+    } else if (f.citadel) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['경로석 출현 확률 135%+', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0', '치명타 · 관통 · 회복량 감소'];
+      ws.advice = '`경로석 출현 확률 135%+` 고가 경로석 투입 구간 — 위기 조각 추가 드롭을 노려요.';
+    } else if (f.cleansed) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = irPos ? ['몬스터 희귀도', '몬스터 효율', '무리 규모'] : ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0', '치명타 · 관통 · 회복량 감소'];
+      ws.advice = irPos
+        ? '맵에 이미 아이템 희귀도 ' + mgSigned(f.itemRarity) + '% — 경로석 `아이템 희귀도`는 욕심 줄이고 `몬스터 희귀도 · 효율 · 무리 규모` 집중!'
+        : '`부활 0` 타락 맵은 사망 시 지도 증발 주의 — 저항 풀캡 확인 후 진입.';
+    } else if (irPos) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '무리 규모'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '경로석 `아이템 희귀도` 욕심 줄이고 `몬스터 희귀도 · 효율 · 무리 규모` 집중!';
+    } else if (f.itemRarity != null && f.itemRarity < 0) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '맵 아이템 희귀도 ' + mgSigned(f.itemRarity) + '% 감소 — 경로석 `아이템 희귀도`로 보완하거나 다른 맵에 쓰기.';
+    } else if (f.gold != null && f.gold > 0) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['무리 규모', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '골드 리필 겸용 맵 — 수수료·크래프팅으로 골드가 마르면 여기서 채우기.';
+    } else if (f.expPct != null && f.expPct < 0) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '아이템 희귀도'];
+      ws.avoid = ['부활 0'];
+      ws.advice = '레벨업 포기 — 드롭/파밍 전용 (부캐·레벨 여유 시 권장).';
+    } else if (f.corrupted) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '무리 규모'];
+      ws.avoid = ['부활 0', '최대 저항 감소 · 관통 · 회복량 감소'];
+      ws.advice = '타락 속성 주의 — 사망 시 지도 증발, 6모드+·저항 풀캡 확인 후 진입.';
+    } else if (!matched) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '무리 규모'];
+      ws.avoid = ['부활 0'];
+      ws.advice = 'T15 · 0카 일반맵은 직접 돌기, 4카+ 경로석은 판매 또는 성채/정화용 보관';
+    } else {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['몬스터 희귀도', '몬스터 효율', '무리 규모'];
+      ws.avoid = ['부활 0'];
+      ws.advice = 'T15 · 6모드 이상(서판 3슬롯 개방)에 몬스터 희귀도 · 효율 · 무리 규모 — 이미 찍힌 콘텐츠 서판 방향은 아래 추천 참고.';
+    }
+
+    // ---------- 추천 서판 3장 (정석 + 대체)
+    var standard = [], alt = [];
+    if (f.cleansed) {
+      standard.push({ name: '심연 서판 ×3', detail: '`희귀 몬스터 수` 25~35%↑ · `몬스터 희귀도` 15~20%↑ (덤: `심연의 나락 도달 확률` 18~20% → 지하 `빛의 징조`)' });
+      alt.push({ name: '의식 / 균열 서판 ×3', detail: '`심연` 아틀라스 0P면 이미 찍힌 콘텐츠 서판 3장으로 대체 — 희귀 몹 수·몹 수 위주' });
+    }
+    if (f.vault) {
+      standard.push({ name: '금고 추가 등장 서판 + 아이템 희귀도 서판', detail: '`지도에 금고 (1~2)개 추가 등장` · `지도에서 발견하는 아이템 희귀도 (8~12)% 증가`' });
+      alt.push({ name: '남는 서판 또는 생략', detail: '핵심은 서판보다 맵 안 금고 상자 크래프팅' });
+    }
+    if (f.citadel) {
+      standard.push({ name: '남는 서판 3장 (비싼 서판은 아끼기)', detail: '성채 핵심은 `경로석 출현 확률 135%+` 경로석' });
+    }
+    var primary = standard.length > 0;
+    MG_MECH.forEach(function (x) {
+      if (!f[x.key]) return;
+      (primary ? alt : standard).push(MG_MECH_TABLET[x.key]);
+    });
+    if (!standard.length) {
+      standard.push({ name: '서판 없이 (또는 이미 찍힌 콘텐츠 서판)', detail: '0카 일반맵엔 비싼 서판을 아끼고, 의식·균열 등 포인트를 찍은 서판 3장만' });
+    }
+    res.tablets = { standard: standard, alt: alt };
+
+    // ---------- 주의 · 핵심 팁
+    if (f.cleansed) {
+      if (f.cleansedPacks != null) {
+        var pkNote = f.cleansedPacks >= 28 ? ' (최대 30에 가까움!)' : (f.cleansedPacks >= 20 && f.cleansedPacks <= 30 ? ' (범위 20~30)' : '');
+        addTip('tip', '정화된 몬스터 무리 ' + f.cleansedPacks + '개 추가 등장' + pkNote + ' — `분열의 오브` 파밍 핵심!');
+      }
+      addTip('tip', '`땅 치유하기` — 정화된 몬스터의 `분열의 오브` 드롭 확률↑ + 정화된 몬스터 무리 +8 (아틀라스 검색: `땅 치유하기`)');
+      addTip('tip', '`정화된 자의 선물` → `소환의 원` 선택 — 소환의 원 보스가 5% 확률로 `분열의 오브` (같은 노드에서 성소 / 아즈메리 혼백 중 택1 · 둘 다 `불타는 거석` 완료 후 75레벨 이상 지역 적용)');
+      addTip('warn', '`부활 0` 타락 맵은 사망 시 지도 증발 주의 — 저항 풀캡·위험 옵션 확인 후 진입');
+    }
+    if (f.immuredFury) addTip('tip', '`유폐된 광분` 등장 — 정화 보스라 잡으면 화폐 드롭(희귀도 기반) 기대');
+    if (f.gold != null) {
+      if (f.gold > 0) addTip('tip', '골드 ' + mgSigned(f.gold) + '% — 거래소 수수료·크래프팅으로 골드가 마르면 이 맵으로 리필');
+      else if (f.gold < 0) addTip('warn', '골드 ' + mgSigned(f.gold) + '% — 골드가 오히려 줄어드는 맵');
+    }
+    if (f.itemRarity != null) {
+      if (f.itemRarity > 0) addTip('tip', '아이템 희귀도 ' + mgSigned(f.itemRarity) + '% — 경로석 `아이템 희귀도` 욕심 줄이고 `몬스터 희귀도 · 효율 · 무리 규모` 집중 권장');
+      else if (f.itemRarity < 0) addTip('warn', '아이템 희귀도 ' + mgSigned(f.itemRarity) + '% — 경로석 `아이템 희귀도`로 보완하거나 다른 맵에 쓰기');
+    }
+    if (f.expPct != null) {
+      if (f.expPct < 0) addTip('warn', '경험치 획득 ' + mgSigned(f.expPct) + '% — 레벨업 포기 · 드롭/파밍 전용 (부캐/레벨 여유 시 권장)');
+      else if (f.expPct > 0) addTip('tip', '경험치 획득 ' + mgSigned(f.expPct) + '% — 레벨업에 보너스');
+    }
+    if (f.vault) {
+      addTip('tip', '경로석 자체에 금고 전용 옵션·매찬 미적용 — 싼 T15 넣고 맵 안에서 `연구자`·`화려한`·`보석 상인`·`지도제작자` 금고에 직접 `연금술 → 엑잘` 크래프팅!');
+      addTip('tip', '노릴 접미어: `수량 증폭`(연구자·지도제작자 최고) · `희귀도 증폭`(화려한·보석 상인 최고) — 일반·대장장이·방어구 장인 금고는 가볍게');
+      addTip('info', '아틀라스 `적의 보물`(희귀 금고 접미어 +1 · 20% 확률 보안 금고) · `공생하는 금고들`(15% 확률로 두 번 열기) 확인');
+      addTip('warn', '금고가 `타락함`이면 화폐 부착 불가 — 타락 안 붙은 맵에서 상자 크래프팅');
+    }
+    if (f.citadel) {
+      addTip('tip', '`경로석 출현 확률 135%+` 고가 경로석 투입 구간 — 성채 보스는 위기 조각을 드랍하고, 경로석 출현 확률이 오르면 일정 확률로 위기 조각이 추가로 드랍');
+      addTip('info', '구리의 성채=빛바랜 위기 조각 · 철의 성채=고대 위기 조각 · 돌의 성채=풍화된 위기 조각 (15등급 이상 경로석 진입)');
+    }
+    if (f.corrupted) addTip('warn', '타락 지역 — 타락 속성 주의, 6모드+ 및 사망 주의 (`부활 0`이면 지도 증발)');
+    MG_MECH.forEach(function (x) { if (f[x.key]) addTip('tip', MG_MECH_TIP[x.key]); });
+    if (!matched) {
+      addTip('info', '지도 특성 문구를 그대로 붙여넣으면 정화·골드·희귀도·경험치·금고·성채·타락·콘텐츠를 자동으로 분류해 드려요');
+    }
+
+    // ---------- 한 줄 요약
+    var label, tone;
+    if (f.cleansed) {
+      if (irPos) { label = '정화 + 희귀도 꿀맵'; tone = 'good'; }
+      else if (f.gold != null && f.gold > 0) { label = '정화 + 골드 꿀맵'; tone = 'good'; }
+      else { label = '정화 맵 — 분열의 오브 파밍'; tone = 'good'; }
+    } else if (f.vault) { label = '금고 맵 — 상자 크래프팅'; tone = 'good'; }
+    else if (f.citadel) { label = '성채 — 위기 조각 파밍'; tone = 'good'; }
+    else if (f.corrupted) { label = '타락 지역 — 사망 주의'; tone = 'warn'; }
+    else if (f.expPct != null && f.expPct < 0) { label = '경험치 포기 — 드롭/파밍 전용'; tone = 'warn'; }
+    else if (irPos) { label = '아이템 희귀도 맵'; tone = 'info'; }
+    else if (f.gold != null && f.gold > 0) { label = '골드 리필 맵'; tone = 'info'; }
+    else if (f.immuredFury) { label = '유폐된 광분 — 정화 보스'; tone = 'good'; }
+    else {
+      var mechNames = [];
+      MG_MECH.forEach(function (x) { if (f[x.key]) mechNames.push(x.label); });
+      if (mechNames.length) { label = '콘텐츠 맵 — ' + mechNames.join(' · '); tone = 'info'; }
+      else { label = '일반 지도 — 특수 특성 미감지'; tone = 'neutral'; }
+    }
+    res.verdict = { label: label, tone: tone };
+    return res;
+  }
+
   // ================================================================ 실제 인게임 표본 3장 (Ctrl+Alt+C 전체 복사)
   function L() { return Array.prototype.slice.call(arguments).join('\n'); }
   var EXAMPLES = [
@@ -699,6 +979,7 @@
     buildPresetRegex: buildPresetRegex, buildRuleRegex: buildRuleRegex, buildCustomRegex: buildCustomRegex,
     presetSatisfied: presetSatisfied, regexInfo: regexInfo,
     splitWaystones: splitWaystones, parseWaystone: parseWaystone,
-    gradeWaystone: gradeWaystone, analyzeText: analyzeText
+    gradeWaystone: gradeWaystone, analyzeText: analyzeText,
+    MAP_GUIDE_EXAMPLES: MAP_GUIDE_EXAMPLES, analyzeMapGuide: analyzeMapGuide
   };
 });

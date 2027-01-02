@@ -1589,6 +1589,65 @@
     out.innerHTML = html;
   }
 
+  // 🧭 지도 특성 → 추천 세팅 (waystone.js analyzeMapGuide)
+  var mgTimer = null;
+
+  function mgRich(s) {
+    return esc(s).replace(/`([^`]+)`/g, '<b class="mgEm">$1</b>');
+  }
+
+  function mgChipRow(label, arr, cls) {
+    if (!arr || !arr.length) return '';
+    var h = '<div class="mgLine"><span class="mgLab">' + esc(label) + '</span>';
+    arr.forEach(function (x) { h += '<span class="mgChip ' + cls + '">' + mgRich(x) + '</span>'; });
+    return h + '</div>';
+  }
+
+  function mgTabRow(role, t, isAlt) {
+    if (!t) return '';
+    return '<div class="mgTab"><span class="mgRole' + (isAlt ? ' alt' : '') + '">' + esc(role) + '</span>' +
+      '<b>' + mgRich(t.name) + '</b>' +
+      (t.detail ? '<span class="mgTabDetail">' + mgRich(t.detail) + '</span>' : '') + '</div>';
+  }
+
+  function mgCardHtml(r) {
+    var h = '<div class="mgRes">';
+    h += '<div class="mgHead"><span class="mgVerdict ' + esc(r.verdict.tone) + '">' + mgRich(r.verdict.label) + '</span><span class="mgTags">';
+    r.tags.forEach(function (t) { h += '<span class="mgTag ' + esc(t.tone) + '">' + esc(t.label) + '</span>'; });
+    h += '</span></div>';
+    var w = r.waystone || {};
+    h += '<div class="mgBlock"><div class="mgBlockTitle">⚔️ 추천 경로석</div>';
+    h += '<div class="mgTier">' + esc((w.tier || '') + (w.mods ? ' · ' + w.mods : '')) + '</div>';
+    h += mgChipRow('우선 옵션', w.priority, 'want');
+    h += mgChipRow('피할 옵션', w.avoid, 'avoid');
+    if (w.advice) h += '<div class="mgAdvice">' + mgRich(w.advice) + '</div>';
+    h += '</div>';
+    var tb = r.tablets || { standard: [], alt: [] };
+    h += '<div class="mgBlock"><div class="mgBlockTitle">📜 추천 서판 3장</div>';
+    (tb.standard || []).forEach(function (t) { h += mgTabRow('정석', t, false); });
+    (tb.alt || []).forEach(function (t) { h += mgTabRow('대체', t, true); });
+    h += '</div>';
+    h += '<div class="mgBlock"><div class="mgBlockTitle">⚠️ 주의 · 핵심 팁</div><ul class="mgTips">';
+    (r.tips || []).forEach(function (t) { h += '<li class="' + esc(t.tone) + '">' + mgRich(t.text) + '</li>'; });
+    h += '</ul></div>';
+    h += '<div class="mgNote">💡 추천 경로석 옵션은 같은 탭의 <b>창고 검색 정규식 생성기</b>에서 같은 옵션으로 창고를 바로 걸러 낼 수 있어요.</div>';
+    h += '</div>';
+    return h;
+  }
+
+  function mgRender() {
+    var W = wsW();
+    var out = $('mapGuideOut'); if (!W || !out) return;
+    var ta = $('mapGuideInput');
+    var text = ta ? ta.value : '';
+    var r = W.analyzeMapGuide(text);
+    if (r.empty) {
+      out.innerHTML = '<p class="wsHint">지도 특성을 붙여넣고 <b>🧭 분석하기</b>를 누르면 여기에 <b>추천 경로석 · 서판 3장 · 주의점</b>이 나와요. (인게임 아틀라스 지도 노드 설명을 그대로 복사·붙여넣기)</p>';
+      return;
+    }
+    out.innerHTML = mgCardHtml(r);
+  }
+
   function wsShow(view) {
     var market = view !== 'waystone';
     ['chartPanel', 'rankWrap'].forEach(function (id) { var el = $(id); if (el) el.hidden = !market; });
@@ -1605,7 +1664,7 @@
     if (market) {
       try { draw(); } catch (e) {}
     } else {
-      wsRender(); wsRenderRules(); wsRenderResults();
+      wsRender(); wsRenderRules(); wsRenderResults(); mgRender();
     }
   }
 
@@ -1689,7 +1748,27 @@
       };
     });
 
-    wsRender(); wsRenderRules(); wsRenderResults();
+    var mga = $('mapGuideAnalyze'); if (mga) mga.onclick = mgRender;
+    var mgc = $('mapGuideClear'); if (mgc) mgc.onclick = function () {
+      var ta = $('mapGuideInput'); if (ta) ta.value = '';
+      mgRender();
+      try { if (ta && ta.focus) ta.focus(); } catch (e) {}
+    };
+    var mgi = $('mapGuideInput');
+    if (mgi) mgi.oninput = function () {
+      if (mgTimer) clearTimeout(mgTimer);
+      mgTimer = setTimeout(mgRender, 200);
+    };
+    document.querySelectorAll('.mgExBtn').forEach(function (b) {
+      b.onclick = function () {
+        var idx = +b.getAttribute('data-mg-example');
+        var exm = W.MAP_GUIDE_EXAMPLES[idx]; if (!exm) return;
+        var ta = $('mapGuideInput'); if (ta) ta.value = exm.text;
+        mgRender();
+      };
+    });
+
+    wsRender(); wsRenderRules(); wsRenderResults(); mgRender();
     try { if (typeof location !== 'undefined' && /waystone/.test(location.hash || '')) wsShow('waystone'); } catch (e) {}
   }
 
@@ -1887,7 +1966,7 @@
     applyChartDays: applyChartDays, refreshAll: refreshAll, draw: draw, searchNow: searchNow,
     chooseHit: chooseHit, toggleFav: toggleFav, showReadout: showReadout, probe: probe,
     loadHoldings: loadHoldings, renderHoldings: renderHoldings, renderRecords: renderRecords, manualRefresh: manualRefresh,
-    bindWaystone: bindWaystone, wsShow: wsShow, wsRender: wsRender, wsRenderResults: wsRenderResults,
+    bindWaystone: bindWaystone, wsShow: wsShow, wsRender: wsRender, wsRenderResults: wsRenderResults, mgRender: mgRender,
     collectNow: collectNow, collectConfig: collectConfig, saveCollectConfig: saveCollectConfig,
     clearCollectConfig: clearCollectConfig, collectCooldownLeft: collectCooldownLeft,
     openCollectModal: openCollectModal, closeCollectModal: closeCollectModal, bindCollect: bindCollect,

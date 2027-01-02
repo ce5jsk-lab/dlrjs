@@ -1,8 +1,8 @@
 """tests/test_static_assets.py — 정적 자산 회귀·보안 검사 (stdlib unittest만 사용).
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
-- 🗺️ 경로석 탭(정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v6으로 올라갔는지(이전 v5·v4·v3·v2 삭제)
+- 🗺️ 경로석 탭(지도 특성 추천 + 정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
+- sw.js 캐시 버전이 v7으로 올라갔는지(이전 v6·v5·v4·v3·v2 삭제)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
@@ -69,18 +69,13 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v6(self):
+    def test_sw_cache_version_bumped_to_v7(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v6", sw)
-        self.assertIn("dlrjs-data-v6", sw)
-        self.assertNotIn("dlrjs-shell-v5", sw)
-        self.assertNotIn("dlrjs-data-v5", sw)
-        self.assertNotIn("dlrjs-shell-v4", sw)
-        self.assertNotIn("dlrjs-data-v4", sw)
-        self.assertNotIn("dlrjs-shell-v3", sw)
-        self.assertNotIn("dlrjs-data-v3", sw)
-        self.assertNotIn("dlrjs-shell-v2", sw)
-        self.assertNotIn("dlrjs-data-v2", sw)
+        self.assertIn("dlrjs-shell-v7", sw)
+        self.assertIn("dlrjs-data-v7", sw)
+        for old in ("v6", "v5", "v4", "v3", "v2"):
+            self.assertNotIn("dlrjs-shell-" + old, sw)
+            self.assertNotIn("dlrjs-data-" + old, sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
         self.assertIn("'./waystone.js'", sw)
 
@@ -164,6 +159,51 @@ class StaticAssetsTest(unittest.TestCase):
             self.assertIn(needle, js, "app.js 에 %s 연동이 있어야 한다" % needle)
         css = read("style.css")
         for needle in ['.topTabs', '.wsCard', '.wsBadge', '.wsOut', '.wsRule', '.wsToast']:
+            self.assertIn(needle, css, "style.css 에 %s 스타일이 있어야 한다" % needle)
+
+    def test_map_guide_section_assets(self):
+        """🧭 지도 특성 → 추천 세팅 섹션: 입력창·예시 칩·버튼·결과 영역과 waystone.js/app.js 연동."""
+        html = read("index.html")
+        # 섹션은 🗺️ 경로석 탭 안에 있어야 한다
+        i_panel = html.index('id="waystonePanel"')
+        i_card = html.index('id="mapGuideCard"')
+        self.assertLess(i_panel, i_card)
+        for needle in ['id="mapGuideCard"', '<section id="mapGuideCard"', 'id="mapGuideInput"',
+                       'id="mapGuideAnalyze"', 'id="mapGuideClear"', 'id="mapGuideOut"',
+                       'class="mgExBtn"', 'data-mg-example="0"', 'data-mg-example="1"',
+                       'data-mg-example="2"', 'data-mg-example="3"', '🧭 지도 특성 → 추천 세팅']:
+            self.assertIn(needle, html, "지도 특성 추천 섹션에 %s 가 있어야 한다" % needle)
+        # 예시 입력 칩은 3~4개 (실제 사용자 예시 2개 포함)
+        self.assertGreaterEqual(html.count('data-mg-example='), 3)
+        self.assertLessEqual(html.count('data-mg-example='), 4)
+        # 기존 경로석 탭 요소는 그대로
+        for needle in ['id="wsRegexOut"', 'id="wsPaste"', 'id="wsAnalyze"', 'id="wsRulesList"',
+                       'id="wsCopy"', 'id="wsPresetNote"']:
+            self.assertIn(needle, html, "기존 경로석 요소 %s 가 유지돼야 한다" % needle)
+
+        # waystone.js: 순수 파서 · 예시 · 정식 표기 · 미사용 노드 이름 부재
+        ws = read("waystone.js")
+        for needle in ['MAP_GUIDE_EXAMPLES', 'analyzeMapGuide', '땅 치유하기', '정화된 자의 선물',
+                       '소환의 원', '심연 서판', '연구자', '화려한', '보석 상인', '지도제작자',
+                       '연금술 → 엑잘', '경로석 출현 확률 135%+', '부활 0', '금고', '성채', '타락']:
+            self.assertIn(needle, ws, "waystone.js 에 %s 가 있어야 한다" % needle)
+        for banned in ['머나먼 거리에서', '추가 정화된 무리']:
+            self.assertNotIn(banned, ws, "구버전 미사용 노드 이름 %s 는 넣지 않는다" % banned)
+
+        # app.js: 지도 특성 렌더·이벤트 연동
+        js = read("app.js")
+        for needle in ['mgRender', 'mgCardHtml', 'mgRich', 'analyzeMapGuide', 'MAP_GUIDE_EXAMPLES',
+                       'mapGuideInput', 'mapGuideAnalyze', 'mapGuideClear', 'mapGuideOut',
+                       '.mgExBtn', 'data-mg-example']:
+            self.assertIn(needle, js, "app.js 에 %s 연동이 있어야 한다" % needle)
+        for banned in ['머나먼 거리에서', '추가 정화된 무리']:
+            self.assertNotIn(banned, js)
+            self.assertNotIn(banned, html)
+
+        # style.css: 다크 테마 팔레트 재사용한 결과 카드 스타일
+        css = read("style.css")
+        for needle in ['.mapGuideCard', '.mgInput', '.mgExBtn', '.mgRes', '.mgVerdict', '.mgTag',
+                       '.mgBlock', '.mgChip', '.mgTab', '.mgTips', '.mgEm']:
             self.assertIn(needle, css, "style.css 에 %s 스타일이 있어야 한다" % needle)
 
     def test_existing_features_untouched_in_html(self):
