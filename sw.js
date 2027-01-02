@@ -1,7 +1,7 @@
-/* dlrjs service worker — v7 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v7: 🗺️ 경로석 탭에 🧭 지도 특성 → 추천 세팅(경로석 · 서판 3장 · 주의점) 섹션 추가 — old v6 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v7';
-const DATA_CACHE = 'dlrjs-data-v7';
+/* dlrjs service worker — v8 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v8: 🧭 지도 특성 파서에 `분열된 호수`(조각난 거울) · `희귀 복제` · `희귀 몬스터 +N%` 감지 추가 — old v7 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v8';
+const DATA_CACHE = 'dlrjs-data-v8';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

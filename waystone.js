@@ -587,6 +587,8 @@
   //    `정화된 자의 선물`(성소 / 소환의 원 / 아즈메리 혼백 선택), `적의 보물`, `공생하는 금고들`
   //  - 정화: `지역에 정화된 몬스터 무리 (20~30)개 추가 등장`, `분열의 오브`, `유폐된 광분`
   //  - 서판: `심연 서판`(희귀 몬스터 수 25~35%↑ · 몬스터 희귀도 15~20%↑ · `심연의 나락 도달 확률` 18~20%)
+  //  - 고유 지도: `분열된 호수`(고유 지도, `조각난 거울 포함` · `희귀 몬스터가 복제됨` · `희귀 몬스터 (150~300)% 증가`),
+  //    각 `조각난 거울`에서 `황혼`·`석양`·`음영`·`어둑한` 반지·목걸이 희귀 1개씩 → 아틀라스 `바스러진 질문`(희귀 몬스터 1% 확률로 `조각난 거울` 장신구 추가 드롭)
   var MAP_GUIDE_EXAMPLES = [
     {
       id: 'cleansed-rarity', name: '정화 22무리 · 희귀도 +95% · 경험치 -75%',
@@ -608,6 +610,12 @@
     {
       id: 'citadel', name: '성채',
       text: ['철의 성채', '지역 몬스터 레벨 +1'].join('\n')
+    },
+    {
+      id: 'fractured-lake', name: '분열된 호수 · 조각난 거울 · 희귀 복제 · 희귀 +208%',
+      text: ['조각난 거울 포함',
+        '희귀 몬스터가 복제됨',
+        '희귀 몬스터 208% 증가'].join('\n')
     }
   ];
 
@@ -657,6 +665,7 @@
         cleansed: false, cleansedPacks: null, immuredFury: false,
         itemRarity: null, gold: null, expPct: null,
         corrupted: false, vault: false, citadel: false,
+        fracturedLake: false, fragmentedMirror: false, rareDuplicate: false, rarePct: null,
         ritual: false, breach: false, expedition: false, deli: false, azmeri: false, shrine: false
       },
       verdict: { label: '지도 특성을 붙여넣어 주세요', tone: 'neutral' },
@@ -682,13 +691,21 @@
     m = /경험치\s*획득(?:량)?\s*(\d+)\s*%\s*(감소|증가)/.exec(src);
     if (m) f.expPct = (m[2] === '감소' ? -1 : 1) * parseInt(m[1], 10);
 
+    // 고유 지도 `분열된 호수` (`조각난 거울 포함` · `희귀 몬스터가 복제됨` · `희귀 몬스터 208% 증가`)
+    f.fracturedLake = /조각난\s*거울|분열된\s*호수/.test(src);
+    f.fragmentedMirror = f.fracturedLake;
+    f.rareDuplicate = /희귀\s*몬스터(?:가|를)?\s*복제/.test(src);
+    m = /희귀\s*몬스터\s*\(?\s*(\d+)\s*(?:[—–~-]\s*\d+\s*)?\)?\s*%\s*증가/.exec(src);
+    if (m) f.rarePct = parseInt(m[1], 10);
+
     f.corrupted = /타락/.test(src);
     f.vault = /금고/.test(src);
     f.citadel = /성채/.test(src);
     MG_MECH.forEach(function (x) { if (x.rx.test(src)) f[x.key] = true; });
 
     var matched = !!(f.cleansed || f.immuredFury || f.itemRarity != null || f.gold != null || f.expPct != null ||
-      f.corrupted || f.vault || f.citadel || f.ritual || f.breach || f.expedition || f.deli || f.azmeri || f.shrine);
+      f.corrupted || f.vault || f.citadel || f.fracturedLake || f.rareDuplicate || f.rarePct != null ||
+      f.ritual || f.breach || f.expedition || f.deli || f.azmeri || f.shrine);
 
     // ---------- 태그 배지 (표시 순서 고정: 정화 → 유폐된 광분 → 골드 → 희귀도 → 경험치 → 금고 → 성채 → 타락 → 콘텐츠)
     if (matched) {
@@ -700,6 +717,10 @@
       if (f.vault) { cats.push('vault'); tags.push({ key: 'vault', label: '금고', tone: 'info' }); }
       if (f.citadel) { cats.push('citadel'); tags.push({ key: 'citadel', label: '성채', tone: 'warn' }); }
       if (f.corrupted) { cats.push('corrupted'); tags.push({ key: 'corrupted', label: '타락', tone: 'bad' }); }
+      if (f.fracturedLake) { cats.push('fracturedLake'); tags.push({ key: 'fracturedLake', label: '분열된 호수', tone: 'good' }); }
+      if (f.fragmentedMirror) { cats.push('fragmentedMirror'); tags.push({ key: 'fragmentedMirror', label: '조각난 거울', tone: 'good' }); }
+      if (f.rareDuplicate) { cats.push('rareDuplicate'); tags.push({ key: 'rareDuplicate', label: '희귀 복제', tone: 'good' }); }
+      if (f.rarePct != null) { cats.push('rarePct'); tags.push({ key: 'rarePct', label: '희귀 몬스터 +' + f.rarePct + '%', tone: 'good' }); }
       MG_MECH.forEach(function (x) {
         if (!f[x.key]) return;
         cats.push(x.key);
@@ -712,7 +733,21 @@
     // ---------- 추천 경로석
     var ws = res.waystone;
     var irPos = f.itemRarity != null && f.itemRarity > 0;
-    if (f.vault) {
+    if (f.fracturedLake) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0', '치명타', '추가 카오스'];
+      ws.advice = '`분열된 호수` 고유 지도 — 각 `조각난 거울`에서 `황혼`·`석양`·`음영`·`어둑한` 반지·목걸이 희귀 아이템 1개씩! 경로석에 `아이템 희귀도 · 몬스터 희귀도 · 몬스터 효율`을 몰아주고, 아틀라스 `바스러진 질문`으로 추가 드롭을 노려요.';
+    } else if (f.rareDuplicate || f.rarePct != null) {
+      ws.tier = 'T15';
+      ws.mods = '6모드 이상 (서판 3슬롯 개방)';
+      ws.priority = ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율'];
+      ws.avoid = ['부활 0', '치명타', '추가 카오스'];
+      ws.advice = f.rareDuplicate
+        ? '`희귀 몬스터가 복제됨` — 희귀 몹이 2배로 쏟아지는 초대박 옵션! `아이템 희귀도 · 몬스터 희귀도` 효율 폭증, 단 떼로 몰려와 사망 위험↑ (`부활 0`·`치명타`·`추가 카오스` 주의).'
+        : '희귀 몬스터 +' + f.rarePct + '% — ' + (f.rarePct >= 100 ? '특급 희귀도 맵! ' : '') + '`아이템 희귀도 · 몬스터 희귀도 · 몬스터 효율` 집중.';
+    } else if (f.vault) {
       ws.tier = 'T15 (싼 것)';
       ws.mods = '6모드 이상이면 서판 3슬롯';
       ws.priority = ['아이템 희귀도 (있으면 좋음)', '무리 규모', '몬스터 효율'];
@@ -778,6 +813,13 @@
 
     // ---------- 추천 서판 3장 (정석 + 대체)
     var standard = [], alt = [];
+    if (f.fracturedLake) {
+      standard.push({ name: '희귀 몬스터 수 · 몬스터 희귀도 서판 ×3', detail: '`희귀 몬스터 수` 25~35%↑ · `몬스터 희귀도` 15~20%↑ (`심연 서판`) — `바스러진 질문`의 1% 추가 드롭은 희귀 몬스터 수가 핵심 (고유 지도에는 의식·균열 같은 추가 콘텐츠·금고·성소는 붙지 않음)' });
+      alt.push({ name: '의식 / 균열 서판 ×3 또는 심연 / 환영 서판 조합', detail: '이미 찍힌 `의식`·`균열` 서판 또는 `심연`·`환영` 서판 3장으로 대체 — `희귀 몬스터 수`·`몬스터 희귀도` 증가 위주' });
+    } else if (f.rareDuplicate || f.rarePct != null) {
+      standard.push({ name: '희귀 몬스터 수 · 몬스터 희귀도 서판 ×3', detail: '`희귀 몬스터 수` 25~35%↑ · `몬스터 희귀도` 15~20%↑ (`심연 서판`) — 희귀 몬스터가 많을수록 이 맵 옵션의 효율이 커짐' });
+      alt.push({ name: '의식 / 균열 서판 ×3 또는 심연 / 환영 서판 조합', detail: '이미 찍힌 `의식`·`균열` 또는 `심연`·`환영` 서판 3장 — `희귀 몬스터 수`·`몬스터 희귀도` 위주' });
+    }
     if (f.cleansed) {
       standard.push({ name: '심연 서판 ×3', detail: '`희귀 몬스터 수` 25~35%↑ · `몬스터 희귀도` 15~20%↑ (덤: `심연의 나락 도달 확률` 18~20% → 지하 `빛의 징조`)' });
       alt.push({ name: '의식 / 균열 서판 ×3', detail: '`심연` 아틀라스 0P면 이미 찍힌 콘텐츠 서판 3장으로 대체 — 희귀 몹 수·몹 수 위주' });
@@ -800,6 +842,16 @@
     res.tablets = { standard: standard, alt: alt };
 
     // ---------- 주의 · 핵심 팁
+    if (f.fracturedLake) {
+      addTip('tip', '`분열된 호수` 고유 지도 — 각 `조각난 거울`에서 `황혼`·`석양`·`음영`·`어둑한` 반지·목걸이 희귀 아이템 1개씩 제공');
+      addTip('tip', '아틀라스 `바스러진 질문` (`분열된 호수` 진입 후 활성) — 지도 내 희귀 몬스터가 1% 확률로 `조각난 거울` 장신구 아이템을 추가로 떨어뜨림');
+    }
+    if (f.rareDuplicate) addTip('tip', '`희귀 몬스터가 복제됨` — 희귀 몬스터가 2배로 쏟아지는 초대박 옵션! `아이템 희귀도`·`몬스터 희귀도` 효율 폭증, 단 떼로 몰려와 사망 위험↑ (`부활 0`·`치명타`·`추가 카오스` 주의)');
+    if (f.rarePct != null) {
+      if (f.rarePct >= 100) addTip('tip', '희귀 몬스터 +' + f.rarePct + '% — 100% 이상 특급 희귀도 맵! `아이템 희귀도`·`몬스터 희귀도`·`몬스터 효율` 집중');
+      else addTip('tip', '희귀 몬스터 +' + f.rarePct + '% — 희귀 몬스터 수 보너스');
+    }
+    if (f.fracturedLake || f.rareDuplicate) addTip('warn', '복제된 희귀 몬스터가 떼로 몰려옵니다 — `부활 0`·`치명타`·`추가 카오스` 옵션은 피하고 저항 풀캡 확인 후 진입');
     if (f.cleansed) {
       if (f.cleansedPacks != null) {
         var pkNote = f.cleansedPacks >= 28 ? ' (최대 30에 가까움!)' : (f.cleansedPacks >= 20 && f.cleansedPacks <= 30 ? ' (범위 20~30)' : '');
@@ -840,7 +892,14 @@
 
     // ---------- 한 줄 요약
     var label, tone;
-    if (f.cleansed) {
+    if (f.fracturedLake) {
+      if (f.rareDuplicate || (f.rarePct != null && f.rarePct >= 100)) { label = '분열된 호수 — 특급 희귀도 맵'; tone = 'good'; }
+      else { label = '분열된 호수 — 조각난 거울 파밍'; tone = 'good'; }
+    }
+    else if (f.rareDuplicate) { label = (f.rarePct != null && f.rarePct >= 100) ? '희귀 복제 — 특급 희귀도 맵' : '희귀 복제 — 초대박 희귀도 맵'; tone = 'good'; }
+    else if (f.rarePct != null && f.rarePct >= 100) { label = '특급 희귀도 맵 — 희귀 몬스터 +' + f.rarePct + '%'; tone = 'good'; }
+    else if (f.rarePct != null) { label = '희귀 몬스터 +' + f.rarePct + '% 맵'; tone = 'info'; }
+    else if (f.cleansed) {
       if (irPos) { label = '정화 + 희귀도 꿀맵'; tone = 'good'; }
       else if (f.gold != null && f.gold > 0) { label = '정화 + 골드 꿀맵'; tone = 'good'; }
       else { label = '정화 맵 — 분열의 오브 파밍'; tone = 'good'; }

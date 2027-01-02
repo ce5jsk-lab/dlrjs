@@ -30,6 +30,12 @@ const USER_EX2 = [
   '이 물은 그로부터 자양분을 얻는 영혼들을 삼켜 버립니다.',
 ].join('\n');
 
+const USER_EX3 = [
+  '조각난 거울 포함',
+  '희귀 몬스터가 복제됨',
+  '희귀 몬스터 208% 증가',
+].join('\n');
+
 function labels(r) { return r.tags.map((t) => t.label); }
 function allText(r) { return JSON.stringify(r); }
 function tipText(r) { return r.tips.map((t) => t.text).join('\n'); }
@@ -246,9 +252,9 @@ test('일반 지도·미인식 문구: 오류 없이 기본 권장(T15 · 0카 �
 });
 
 // ================================================================ 5. 예시 배열 · 정식 표기 · 미사용 노드 부재
-test('MAP_GUIDE_EXAMPLES: 빠른 예시 4개, 예시 1·2는 실제 사용자 입력 원문과 문자 단위 동일', () => {
+test('MAP_GUIDE_EXAMPLES: 빠른 예시 5개, 예시 1·2는 실제 사용자 입력 원문과 문자 단위 동일 · 5번은 분열된 호수', () => {
   assert.ok(Array.isArray(W.MAP_GUIDE_EXAMPLES));
-  assert.equal(W.MAP_GUIDE_EXAMPLES.length, 4);
+  assert.equal(W.MAP_GUIDE_EXAMPLES.length, 5);
   W.MAP_GUIDE_EXAMPLES.forEach((e) => {
     assert.equal(typeof e.id, 'string');
     assert.equal(typeof e.name, 'string');
@@ -258,13 +264,90 @@ test('MAP_GUIDE_EXAMPLES: 빠른 예시 4개, 예시 1·2는 실제 사용자 �
   assert.equal(W.MAP_GUIDE_EXAMPLES[1].text, USER_EX2);
   assert.ok(W.MAP_GUIDE_EXAMPLES[2].text.includes('금고'));
   assert.ok(W.MAP_GUIDE_EXAMPLES[3].text.includes('성채'));
+  assert.equal(W.MAP_GUIDE_EXAMPLES[4].text, USER_EX3);
+});
+
+test('분열된 호수(실제 사용자 입력): 조각난 거울 · 희귀 몬스터가 복제됨 · 희귀 몬스터 208% 증가', () => {
+  const r = W.analyzeMapGuide(USER_EX3);
+  assert.equal(r.empty, false);
+  assert.equal(r.facts.fracturedLake, true);
+  assert.equal(r.facts.fragmentedMirror, true);
+  assert.equal(r.facts.rareDuplicate, true);
+  assert.equal(r.facts.rarePct, 208);
+  assert.ok(!labels(r).includes('일반 지도'), '일반 지도 배지가 뜨면 안 된다');
+  for (const l of ['분열된 호수', '조각난 거울', '희귀 복제', '희귀 몬스터 +208%']) {
+    assert.ok(labels(r).includes(l), '태그 ' + l);
+  }
+  for (const k of ['fracturedLake', 'fragmentedMirror', 'rareDuplicate', 'rarePct']) {
+    assert.ok(r.categories.includes(k), '카테고리 ' + k);
+  }
+  // verdict: 일반 지도 아님 · 특급 희귀도 맵 상향
+  assert.ok(!r.verdict.label.includes('일반 지도'));
+  assert.match(r.verdict.label, /분열된 호수/);
+  assert.match(r.verdict.label, /특급 희귀도 맵/);
+  assert.equal(r.verdict.tone, 'good');
+
+  // 추천 경로석: T15 · 6모드 이상(서판 3슬롯) / 우선 아이템 희귀도·몬스터 희귀도·몬스터 효율 / 피할 부활 0·치명타·추가 카오스
+  assert.match(r.waystone.tier, /T15/);
+  assert.match(r.waystone.mods, /6모드 이상/);
+  assert.match(r.waystone.mods, /서판 3슬롯/);
+  assert.deepEqual(r.waystone.priority, ['아이템 희귀도', '몬스터 희귀도', '몬스터 효율']);
+  assert.deepEqual(r.waystone.avoid, ['부활 0', '치명타', '추가 카오스']);
+  assert.ok(!r.waystone.advice.includes('0카 일반맵은 직접 돌기'));
+  assert.match(r.waystone.advice, /분열된 호수/);
+  assert.match(r.waystone.advice, /조각난 거울/);
+
+  // 추천 서판 3장: 희귀 몬스터 수 · 몬스터 희귀도 증가 서판 3장 (의식/균열 또는 심연/환영 조합 대체)
+  assert.equal(r.tablets.standard[0].name, '희귀 몬스터 수 · 몬스터 희귀도 서판 ×3');
+  assert.match(r.tablets.standard[0].detail, /희귀 몬스터 수/);
+  assert.match(r.tablets.standard[0].detail, /몬스터 희귀도/);
+  assert.ok(r.tablets.alt.some((t) => /의식.*균열/.test(t.name) && /심연.*환영/.test(t.name + ' ' + t.detail)));
+
+  // 핵심 팁: 황혼/석양/음영/어둑한 반지·목걸이 · 바스러진 질문 · 1% 확률 · 부활 0/치명타/추가 카오스
+  const tips = tipText(r);
+  for (const kw of ['황혼', '석양', '음영', '어둑한', '반지', '목걸이', '바스러진 질문', '1% 확률', '조각난 거울',
+    '희귀 몬스터가 복제됨', '희귀 몬스터 +208%', '특급 희귀도 맵', '부활 0', '치명타', '추가 카오스']) {
+    assert.ok(tips.includes(kw), '팁에 ' + kw);
+  }
+  assert.ok(r.tips.some((t) => t.tone === 'warn'));
+});
+
+test('희귀 몬스터 복제 단독 · 희귀 몬스터 +N% 단독 감지 (일반 지도 폴백 금지)', () => {
+  let r = W.analyzeMapGuide('희귀 몬스터 복제');
+  assert.equal(r.facts.rareDuplicate, true);
+  assert.equal(r.facts.fracturedLake, false);
+  assert.ok(!labels(r).includes('일반 지도'));
+  assert.ok(labels(r).includes('희귀 복제'));
+  assert.match(r.verdict.label, /희귀 복제/);
+  assert.deepEqual(r.waystone.avoid, ['부활 0', '치명타', '추가 카오스']);
+  assert.ok(!r.waystone.advice.includes('0카 일반맵은 직접 돌기'));
+
+  r = W.analyzeMapGuide('희귀 몬스터 85% 증가');
+  assert.equal(r.facts.rarePct, 85);
+  assert.ok(labels(r).includes('희귀 몬스터 +85%'));
+  assert.ok(!labels(r).includes('일반 지도'));
+  assert.match(r.verdict.label, /희귀 몬스터 \+85%/);
+  assert.ok(!r.verdict.label.includes('특급'));
+
+  r = W.analyzeMapGuide('희귀 몬스터 120% 증가');
+  assert.equal(r.facts.rarePct, 120);
+  assert.match(r.verdict.label, /특급 희귀도 맵/);
+  assert.equal(r.verdict.tone, 'good');
+
+  // poe2db 표기(범위)도 첫 수치를 읽고, 이름만 있어도 고유 지도로 감지
+  r = W.analyzeMapGuide('분열된 호수\n희귀 몬스터 (150— 300)% 증가');
+  assert.equal(r.facts.fracturedLake, true);
+  assert.equal(r.facts.rarePct, 150);
+  assert.ok(labels(r).includes('분열된 호수'));
+  assert.ok(labels(r).includes('조각난 거울'));
 });
 
 test('PoE2 1.0 정식 한국어 표기 사용: 땅 치유하기 · 정화된 자의 선물 · 소환의 원 · 심연 서판 · 금고 상인 4종 · 경로석 출현 확률 135%+', () => {
   const ws = fs.readFileSync(path.join(ROOT, 'waystone.js'), 'utf8');
   for (const kw of ['땅 치유하기', '정화된 자의 선물', '소환의 원', '성소', '아즈메리 혼백', '심연 서판',
     '연구자', '화려한', '보석 상인', '지도제작자', '연금술 → 엑잘', '경로석 출현 확률 135%+',
-    '심연의 나락 도달 확률', '희귀 몬스터 수', '몬스터 희귀도', '분열의 오브', '유폐된 광분']) {
+    '심연의 나락 도달 확률', '희귀 몬스터 수', '몬스터 희귀도', '분열의 오브', '유폐된 광분',
+    '분열된 호수', '조각난 거울', '바스러진 질문', '황혼', '석양', '음영', '어둑한']) {
     assert.ok(ws.includes(kw), 'waystone.js 에 "' + kw + '" 가 있어야 한다');
   }
 });

@@ -2,7 +2,7 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(지도 특성 추천 + 정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v7으로 올라갔는지(이전 v6·v5·v4·v3·v2 삭제)
+- sw.js 캐시 버전이 v8으로 올라갔는지(이전 v7·v6·v5·v4·v3·v2 삭제)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 공개 저장소에 비밀키·토큰·Apps Script 배포 ID가 섞여 있지 않은지
 - 기존 기능(data/holdings.json, update.yml, ranking.js/app.js 로드)을 건드리지 않았는지
@@ -69,11 +69,11 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v7(self):
+    def test_sw_cache_version_bumped_to_v8(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v7", sw)
-        self.assertIn("dlrjs-data-v7", sw)
-        for old in ("v6", "v5", "v4", "v3", "v2"):
+        self.assertIn("dlrjs-shell-v8", sw)
+        self.assertIn("dlrjs-data-v8", sw)
+        for old in ("v7", "v6", "v5", "v4", "v3", "v2"):
             self.assertNotIn("dlrjs-shell-" + old, sw)
             self.assertNotIn("dlrjs-data-" + old, sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
@@ -171,11 +171,12 @@ class StaticAssetsTest(unittest.TestCase):
         for needle in ['id="mapGuideCard"', '<section id="mapGuideCard"', 'id="mapGuideInput"',
                        'id="mapGuideAnalyze"', 'id="mapGuideClear"', 'id="mapGuideOut"',
                        'class="mgExBtn"', 'data-mg-example="0"', 'data-mg-example="1"',
-                       'data-mg-example="2"', 'data-mg-example="3"', '🧭 지도 특성 → 추천 세팅']:
+                       'data-mg-example="2"', 'data-mg-example="3"', 'data-mg-example="4"',
+                       '🧭 지도 특성 → 추천 세팅']:
             self.assertIn(needle, html, "지도 특성 추천 섹션에 %s 가 있어야 한다" % needle)
-        # 예시 입력 칩은 3~4개 (실제 사용자 예시 2개 포함)
-        self.assertGreaterEqual(html.count('data-mg-example='), 3)
-        self.assertLessEqual(html.count('data-mg-example='), 4)
+        # 예시 입력 칩은 5개 (실제 사용자 예시 2개 + 분열된 호수 포함)
+        self.assertGreaterEqual(html.count('data-mg-example='), 5)
+        self.assertLessEqual(html.count('data-mg-example='), 5)
         # 기존 경로석 탭 요소는 그대로
         for needle in ['id="wsRegexOut"', 'id="wsPaste"', 'id="wsAnalyze"', 'id="wsRulesList"',
                        'id="wsCopy"', 'id="wsPresetNote"']:
@@ -185,7 +186,8 @@ class StaticAssetsTest(unittest.TestCase):
         ws = read("waystone.js")
         for needle in ['MAP_GUIDE_EXAMPLES', 'analyzeMapGuide', '땅 치유하기', '정화된 자의 선물',
                        '소환의 원', '심연 서판', '연구자', '화려한', '보석 상인', '지도제작자',
-                       '연금술 → 엑잘', '경로석 출현 확률 135%+', '부활 0', '금고', '성채', '타락']:
+                       '연금술 → 엑잘', '경로석 출현 확률 135%+', '부활 0', '금고', '성채', '타락',
+                       '분열된 호수', '조각난 거울', '희귀 복제', '바스러진 질문']:
             self.assertIn(needle, ws, "waystone.js 에 %s 가 있어야 한다" % needle)
         for banned in ['머나먼 거리에서', '추가 정화된 무리']:
             self.assertNotIn(banned, ws, "구버전 미사용 노드 이름 %s 는 넣지 않는다" % banned)
