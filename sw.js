@@ -1,7 +1,7 @@
-/* dlrjs service worker — v11 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v11: 📈 '전체' 랭킹 탭 기본 표시 개수를 30 → 100개로 확장 — old v10 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v11';
-const DATA_CACHE = 'dlrjs-data-v11';
+/* dlrjs service worker — v12 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v12: 📈 '전체' 랭킹 탭 표시 개수 제한(100) 해제 — limit 0 = 무제한(조건 충족 전량 표시) — old v11 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v12';
+const DATA_CACHE = 'dlrjs-data-v12';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './data/map_mods.json'];

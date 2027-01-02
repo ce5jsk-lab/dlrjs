@@ -12,7 +12,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 require(path.join(__dirname, '..', 'ranking.js'));
-const { applyRanking, RANK_SORTS, TOGGLE_SORTS, SCALP, chDivGap, goldEff, scalpPass } = globalThis.RankCore;
+const { applyRanking, defaultsAll, RANK_SORTS, TOGGLE_SORTS, SCALP, chDivGap, goldEff, scalpPass } = globalThis.RankCore;
 
 const EX_SID = 'CurrencyAddModToRare';
 
@@ -370,4 +370,42 @@ test('⚡ 스캘핑 필터: CH가 ≥0.3 · 시간당 환산 CH ≥500 · DIV �
   assert.deepEqual(on2.items.map((it) => it.sid).sort(), ['S1', 'S6']);
   const off2 = applyRanking(file, { days: 7, minVolD: 0, bothUp: 0, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', limit: 0, cat: '', showAll: 0, scalp: 0 }, ctx);
   assert.deepEqual(off2.items.map((it) => it.sid).sort(), ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']);
+});
+
+test("랭킹 표시 제한: '전체' 탭 기본값 limit 0 = 무제한(조건 충족 132개 전량), 양수일 때만 상위 limit개", () => {
+  const N = 132;
+  const bySid = {};
+  const rows = [];
+  for (let i = 0; i < N; i++) {
+    const sid = 'U' + i;
+    bySid[sid] = { id: sid, sid: sid, ko: '후보' + i, en: sid, fee: 1000, cat: '화폐' };
+    rows.push(mkRow(sid, { lastDiv: 1, lastCh: 10, pb72Div: -10, divChg: 1, chChg: 1, rawDivChg: 1, rawChChg: 1, volDPerDay: 500 }));
+  }
+  const file = { days: 7, windowStart: 0, windowEnd: 3600, minPts: 1, spanDays: 7, distinctHours: 10, totalRows: rows.length, cols: COLS, rows: rows };
+  const ctx = { bySid: bySid, rateCh: RATE_CH };
+  const base = { days: 7, minVolD: 10, bothUp: 1, pullback: 0, pbBase: 'div', sort: 'gapPct', dir: 'desc', cat: '', showAll: 0 };
+
+  // '전체' 탭 기본값은 limit 0(무제한)
+  assert.equal(defaultsAll().limit, 0);
+
+  // limit 0 → 조건 충족 전량
+  const unlim = applyRanking(file, Object.assign({}, base, { limit: 0 }), ctx);
+  assert.equal(unlim.matched, N);
+  assert.equal(unlim.limit, 0);
+  assert.equal(unlim.items.length, N);
+
+  // limit 미지정(undefined·NaN) → 폴백 0 = 전량
+  for (const lim of [undefined, null, 'abc', NaN]) {
+    const r = applyRanking(file, Object.assign({}, base, { limit: lim }), ctx);
+    assert.equal(r.limit, 0);
+    assert.equal(r.items.length, N);
+  }
+
+  // 양수 limit → 그 개수만큼만 자른다
+  const cut = applyRanking(file, Object.assign({}, base, { limit: 100 }), ctx);
+  assert.equal(cut.limit, 100);
+  assert.equal(cut.matched, N);
+  assert.equal(cut.items.length, 100);
+  const cut1 = applyRanking(file, Object.assign({}, base, { limit: 1 }), ctx);
+  assert.equal(cut1.items.length, 1);
 });

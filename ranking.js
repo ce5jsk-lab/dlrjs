@@ -92,8 +92,9 @@
     var sort = RANK_SORTS.indexOf(p.sort) >= 0 ? p.sort : 'score';
     // 양방향 컬럼(lastEx·lastDiv·lastCh·fee)의 방향. 기본은 내림차순(높은 순).
     var sortDir = String(p.dir || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
+    // limit: 0(또는 미지정) = 무제한(조건 충족 전량 표시), 양수일 때만 상위 limit개로 자른다.
     var limit = parseInt(p.limit, 10);
-    if (!isFinite(limit)) limit = 100;
+    if (!isFinite(limit)) limit = 0;
     limit = limit <= 0 ? 0 : Math.min(5000, Math.max(1, limit));
 
     var out = {
@@ -284,7 +285,7 @@
 
   /* Default filter state for the 전체 tab and for a category tab (same as the desktop chart). */
   function defaultsAll() {
-    return { minVol: 10, bothUp: 1, pullback: 0, limit: 100, showAll: 0 };
+    return { minVol: 10, bothUp: 1, pullback: 0, limit: 0, showAll: 0 };
   }
   function defaultsCat() {
     return { minVol: 0, bothUp: 0, pullback: 0, limit: 0, showAll: 1 };
