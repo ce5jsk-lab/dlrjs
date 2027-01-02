@@ -2,7 +2,7 @@
 
 - ⚡ 즉시 수집 UI 요소(버튼·모달·비밀번호 입력·안내 문구)와 기존 ↻ 버튼이 index.html에 있는지
 - 🗺️ 경로석 탭(지도 특성 추천 + 정규식 생성기 + 가치 판별기) 요소와 waystone.js 연동이 있는지
-- sw.js 캐시 버전이 v10으로 올라갔는지(이전 v9·v8·v7·v6·v5·v4·v3·v2 삭제)
+- sw.js 캐시 버전이 v11으로 올라갔는지(이전 v10·v9·v8·v7·v6·v5·v4·v3·v2 삭제)
 - poe2db.tw/kr 1.0 지도 속성 사전(data/map_mods.json) 구조와 앱 연동(map_mods.json fetch·mgDict·사전 매칭 렌더)
 - 시세·랭킹 테이블의 현재 DIV·현재 CH·현재 EX·수수료(골드) 정렬 헤더와 현재 EX 컬럼
 - 랭킹 테이블의 점수 컬럼이 CH→DIV 괴리(%)·1만G당 효율로 교체되고 ⚡ 스캘핑 필터가 붙었는지
@@ -71,11 +71,11 @@ class StaticAssetsTest(unittest.TestCase):
         # 코드에 실제 웹앱 배포 URL(…/macros/s/<배포ID>)을 하드코딩하지 않는다 (안내 문구의 …/exec 예시는 허용)
         self.assertIsNone(re.search(r"script\.google\.com/macros/s/[A-Za-z0-9_-]{8,}", js))
 
-    def test_sw_cache_version_bumped_to_v10(self):
+    def test_sw_cache_version_bumped_to_v11(self):
         sw = read("sw.js")
-        self.assertIn("dlrjs-shell-v10", sw)
-        self.assertIn("dlrjs-data-v10", sw)
-        for old in ("v9", "v8", "v7", "v6", "v5", "v4", "v3", "v2"):
+        self.assertIn("dlrjs-shell-v11", sw)
+        self.assertIn("dlrjs-data-v11", sw)
+        for old in ("v10", "v9", "v8", "v7", "v6", "v5", "v4", "v3", "v2"):
             self.assertNotIn("dlrjs-shell-" + old, sw)
             self.assertNotIn("dlrjs-data-" + old, sw)
         # 🗺️ 경로석 모듈도 앱 셸 캐시 목록에 포함
@@ -130,6 +130,18 @@ class StaticAssetsTest(unittest.TestCase):
         self.assertIn('colspan="14"', app)
         # 기본 정렬은 CH→DIV 괴리 (점수 정렬은 화면에서 사라짐)
         self.assertIn("sort: 'gapPct'", app)
+
+    def test_ranking_default_limit_100(self):
+        """'전체' 랭킹 탭 기본 표시 개수는 100개(rk.limit·RankCore.defaultsAll·applyRanking 폴백)."""
+        app = read("app.js")
+        self.assertIn("limit: 100", app, "app.js rk.limit 기본값이 100이어야 한다")
+        js = read("ranking.js")
+        self.assertRegex(js, r"function defaultsAll\(\) \{\s*return \{[^}]*limit: 100,",
+                         "ranking.js defaultsAll limit 기본값이 100이어야 한다")
+        self.assertIn("if (!isFinite(limit)) limit = 100;", js,
+                      "ranking.js applyRanking limit 폴백이 100이어야 한다")
+        # 검색 자동완성의 30개 제한은 랭킹 목록과 무관하므로 그대로 둔다
+        self.assertIn("}).slice(0, 30);", app)
 
     def test_waystone_tab_assets(self):
         html = read("index.html")

@@ -12,7 +12,7 @@ PC·모바일 반응형 차트와 우상향 랭킹으로 보여 주는 사이트
 
 - GitHub Pages는 `cache-control: max-age=600`으로 응답하므로, 페이지는 데이터 요청을 항상 `fetch(url, {cache:'no-store'})`로 보내고
   주소에 버전표를 붙입니다: `series/*.json`·`ranking/*.json`·`holdings.json`은 `?v=<meta.updatedAtTs>`, `meta.json`·`items.json`은 `?t=<요청시각>`.
-- `sw.js`는 앱 셸(`dlrjs-shell-v10`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
+- `sw.js`는 앱 셸(`dlrjs-shell-v11`)과 `/data/` 모두 네트워크 우선이고, 오프라인일 때만 캐시로 떨어집니다. `/data/`는 `no-store`로 받고 쿼리 없는 경로 이름으로 저장하며,
   셸은 HTTP 캐시를 재검증(`no-cache`)해 새 배포를 다음 접속에 바로 반영합니다(내비게이션 요청은 그대로 요청). 새 셸 버전이 활성화되면 이전 셸·데이터 캐시는 지워집니다.
 - 헤더의 `↻` 버튼은 메모리 캐시(`rankCache`·`seriesCache`)를 비우고 `meta.json`·`holdings.json`·현재 랭킹/보유 화면·열린 차트를 다시 불러옵니다.
 - 헤더의 `⚡` 버튼(즉시 수집)은 아래 `⚡ 즉시 수집` 절을 참고하세요.

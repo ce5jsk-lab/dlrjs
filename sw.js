@@ -1,7 +1,7 @@
-/* dlrjs service worker — v10 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
- * v10: 📈 랭킹 테이블의 점수 컬럼을 CH→DIV 괴리(%) · 1만G당 효율 컬럼으로 교체 + ⚡ 스캘핑 필터 추가 — old v9 caches are deleted on activate. */
-const SHELL_CACHE = 'dlrjs-shell-v10';
-const DATA_CACHE = 'dlrjs-data-v10';
+/* dlrjs service worker — v11 caches; data and app shell are network-first (bypassing stale caches), cache only when offline.
+ * v11: 📈 '전체' 랭킹 탭 기본 표시 개수를 30 → 100개로 확장 — old v10 caches are deleted on activate. */
+const SHELL_CACHE = 'dlrjs-shell-v11';
+const DATA_CACHE = 'dlrjs-data-v11';
 const SHELL = ['./', './index.html', './style.css', './app.js', './waystone.js', './ranking.js',
   './manifest.json', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './data/map_mods.json'];

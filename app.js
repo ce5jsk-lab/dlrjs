@@ -14,7 +14,7 @@
   var currentHits = [], activeIdx = -1;
   var rankData = null, geom = null;
   var range = { from: 0, to: 9999999999 };
-  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'gapPct', dir: 'desc', pullback: 0, pbBase: 'div', cat: '', limit: 30, showAll: 0, scalp: 0 };
+  var rk = { days: 7, minVol: 10, bothUp: 1, sort: 'gapPct', dir: 'desc', pullback: 0, pbBase: 'div', cat: '', limit: 100, showAll: 0, scalp: 0 };
   var readoutTimer = null;
 
   // ------------------------------------------------------------ holdings state

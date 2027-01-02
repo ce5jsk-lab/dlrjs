@@ -93,7 +93,7 @@
     // 양방향 컬럼(lastEx·lastDiv·lastCh·fee)의 방향. 기본은 내림차순(높은 순).
     var sortDir = String(p.dir || '').trim().toLowerCase() === 'asc' ? 'asc' : 'desc';
     var limit = parseInt(p.limit, 10);
-    if (!isFinite(limit)) limit = 30;
+    if (!isFinite(limit)) limit = 100;
     limit = limit <= 0 ? 0 : Math.min(5000, Math.max(1, limit));
 
     var out = {
@@ -284,7 +284,7 @@
 
   /* Default filter state for the 전체 tab and for a category tab (same as the desktop chart). */
   function defaultsAll() {
-    return { minVol: 10, bothUp: 1, pullback: 0, limit: 30, showAll: 0 };
+    return { minVol: 10, bothUp: 1, pullback: 0, limit: 100, showAll: 0 };
   }
   function defaultsCat() {
     return { minVol: 0, bothUp: 0, pullback: 0, limit: 0, showAll: 1 };
